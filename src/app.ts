@@ -12,7 +12,10 @@ import { verifyRequestOrigin } from "./middleware/verify-origin.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createGoogleOAuthClient, type GoogleOAuthClient } from "./modules/auth/google-oauth.js";
+import { createCategoriesRouter } from "./modules/categories/category.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { createProductsRouter } from "./modules/products/product.routes.js";
+import { createStoresRouter } from "./modules/stores/store.routes.js";
 import { createCloudinaryImageStorage, type ImageStorage } from "./modules/uploads/image-storage.js";
 import { createUploadsRouter } from "./modules/uploads/uploads.routes.js";
 
@@ -86,7 +89,12 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/api/admin", createAdminRouter());
   app.use("/api/uploads", createUploadsRouter({ imageStorage, uploadLimiter: limiters.upload }));
 
-  // Catalogue, cart, order, payment and manager routers arrive in Phases 4–7.
+  // Public catalogue (Phase 4): products, categories and stores.
+  app.use("/api/products", createProductsRouter());
+  app.use("/api/categories", createCategoriesRouter());
+  app.use("/api/stores", createStoresRouter());
+
+  // Cart, order, payment and manager routers arrive in Phases 5–7.
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(log));

@@ -1,5 +1,6 @@
 import { AppError } from "../../lib/app-error.js";
 import type { PaginationMeta } from "../../lib/api-response.js";
+import { escapeRegExp } from "../../lib/escape-regexp.js";
 import { revokeAllSessions } from "../auth/auth.service.js";
 import { UserModel, type User } from "../users/user.model.js";
 import { toPublicUser, type PublicUser } from "../users/user.presenter.js";
@@ -8,11 +9,6 @@ import type { ListManagersQuery, UpdateManagerStatusInput } from "./admin.valida
 export interface ManagerListResult {
   managers: PublicUser[];
   meta: PaginationMeta;
-}
-
-/** Escapes user input before it is embedded in a MongoDB regular expression. */
-export function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 interface ManagerFilter {
