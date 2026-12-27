@@ -14,4 +14,18 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Plain Node.js ESM scripts (e.g. the E2E API launcher) use Node globals
+    // directly; TypeScript files get these from @types/node instead.
+    files: ["**/*.mjs"],
+    languageOptions: {
+      globals: {
+        clearTimeout: "readonly",
+        console: "readonly",
+        process: "readonly",
+        setTimeout: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
 ]);

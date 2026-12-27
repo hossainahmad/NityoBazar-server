@@ -1,0 +1,114 @@
+/**
+ * End-to-end API launcher for the Playwright suite.
+ *
+ * Runs the *compiled* production server (`dist/`, NODE_ENV=production, real
+ * HTTP + cookies) against a disposable in-memory MongoDB instance, so the E2E
+ * suite exercises the real Express stack without requiring a local MongoDB or
+ * any cloud credentials. External integrations stay explicitly unconfigured
+ * (Google sign-in → 503, uploads → 503) instead of being faked.
+ *
+ * Build the server first (`npm run build -w @nityobazar/server`); Playwright
+ * starts and stops this script through client/playwright.config.ts.
+ */
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const appEntry = fileURLToPath(new URL("../dist/app.js", import.meta.url));
+if (!existsSync(appEntry)) {
+  console.error("[e2e-api] Compiled server not found at server/dist. Run `npm run build` first.");
+  process.exit(1);
+}
+
+// MongoDB 6.0 is pinned for the same Windows compatibility reason as the Vitest
+// global setup (newer builds need a VC++ runtime missing on some hosts).
+process.env.MONGOMS_VERSION ??= "6.0.19";
+
+const port = Number(process.env.PORT ?? 4000);
+const clientOrigin = process.env.CLIENT_ORIGIN ?? "http://localhost:3000";
+
+// The app validates its environment eagerly when dist/config/env.js loads, so
+// every value it needs must be in place before the dynamic imports below.
+/** Sets a default when a variable is missing or blank (empty env vars are common in CI). */
+const ensure = (key, value) => {
+  if (!process.env[key] || process.env[key].trim() === "") process.env[key] = value;
+};
+
+ensure("NODE_ENV", "production");
+ensure("PORT", String(port));
+ensure("CLIENT_ORIGIN", clientOrigin);
+ensure("LOG_LEVEL", "warn");
+ensure("BCRYPT_ROUNDS", "10");
+// Plain-HTTP localhost E2E: cookies are httpOnly + SameSite=Lax but not Secure.
+ensure("COOKIE_SECURE", "false");
+// Obviously fake, E2E-only JWT secrets (distinct, each > 32 characters).
+ensure("JWT_ACCESS_SECRET", "e2e-only-access-secret-0123456789-abcdefghijklmnopqrstuvwxyz");
+ensure("JWT_REFRESH_SECRET", "e2e-only-refresh-secret-9876543210-zyxwvutsrqponmlkjihgfedcba");
+process.env.PORT = String(port);
+process.env.API_PUBLIC_URL = `http://localhost:${port}`;
+// Google OAuth and Cloudinary are intentionally not configured for E2E runs.
+process.env.GOOGLE_CLIENT_ID = "";
+process.env.GOOGLE_CLIENT_SECRET = "";
+process.env.CLOUDINARY_CLOUD_NAME = "";
+process.env.CLOUDINARY_API_KEY = "";
+process.env.CLOUDINARY_API_SECRET = "";
+
+const { MongoMemoryServer } = await import("mongodb-memory-server");
+
+let mongo = null;
+let server = null;
+let disconnectDatabase = null;
+let shuttingDown = false;
+
+async function shutdown(exitCode) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  const forceExit = setTimeout(() => process.exit(exitCode), 8_000);
+  forceExit.unref();
+
+  try {
+    if (server) {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+    if (disconnectDatabase) {
+      await disconnectDatabase().catch(() => undefined);
+    }
+    if (mongo) {
+      await mongo.stop().catch(() => undefined);
+    }
+  } finally {
+    clearTimeout(forceExit);
+    process.exit(exitCode);
+  }
+}
+
+process.on("SIGINT", () => {
+  void shutdown(0);
+});
+process.on("SIGTERM", () => {
+  void shutdown(0);
+});
+
+try {
+  mongo = await MongoMemoryServer.create({ instance: { dbName: "nityobazar_e2e" } });
+  process.env.MONGODB_URI = mongo.getUri();
+
+  const { createApp } = await import("../dist/app.js");
+  const database = await import("../dist/config/database.js");
+  const { logger } = await import("../dist/config/logger.js");
+  disconnectDatabase = database.disconnectDatabase;
+
+  await database.connectDatabase(process.env.MONGODB_URI);
+
+  const app = createApp({ logger });
+  server = app.listen(port, () => {
+    console.log(`[e2e-api] NityoBazar API listening on http://localhost:${port} (in-memory MongoDB)`);
+  });
+  server.on("error", (error) => {
+    console.error(`[e2e-api] HTTP server error: ${error.message}`);
+    void shutdown(1);
+  });
+} catch (error) {
+  console.error("[e2e-api] Failed to start:", error instanceof Error ? error.message : error);
+  await shutdown(1);
+}

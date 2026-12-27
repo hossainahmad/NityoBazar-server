@@ -1,0 +1,27 @@
+import { MongoMemoryServer } from "mongodb-memory-server";
+import type { TestProject } from "vitest/node";
+
+/**
+ * Starts one in-memory MongoDB instance for the whole test run. Individual test
+ * files connect Mongoose to their own randomly named database on this server,
+ * so files can run in parallel without sharing data.
+ *
+ * MongoDB 6.0 is pinned because MongoDB 7+/8+ Windows builds require a newer
+ * Visual C++ runtime than some local/CI Windows images provide. The binary is
+ * cached under node_modules/.cache and downloaded automatically on first use.
+ */
+export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+  process.env.MONGOMS_VERSION ??= "6.0.19";
+
+  const mongo = await MongoMemoryServer.create({
+    instance: { dbName: "nityobazar_test" },
+  });
+
+  // Vitest's ProvidedContext is intentionally not module-augmented here (the
+  // interface is re-exported); tests read the value via tests/helpers/context.ts.
+  (project.provide as unknown as (key: string, value: string) => void)("mongoUri", mongo.getUri());
+
+  return async () => {
+    await mongo.stop();
+  };
+}

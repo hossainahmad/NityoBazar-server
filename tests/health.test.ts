@@ -1,12 +1,21 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app.js";
+import { connectTestDatabase, disconnectTestDatabase } from "./helpers/database.js";
 
 const app = createApp();
 
 describe("API foundation", () => {
-  it("GET /api/health returns the standard success envelope", async () => {
+  beforeAll(async () => {
+    await connectTestDatabase("health");
+  });
+
+  afterAll(async () => {
+    await disconnectTestDatabase();
+  });
+
+  it("GET /api/health returns the standard success envelope with database readiness", async () => {
     const response = await request(app).get("/api/health").expect(200);
 
     expect(response.body).toMatchObject({
@@ -14,10 +23,12 @@ describe("API foundation", () => {
       data: {
         status: "ok",
         service: "nityobazar-api",
+        database: "connected",
       },
     });
     expect(response.body.data.timestamp).toEqual(expect.any(String));
     expect(Number.isNaN(Date.parse(response.body.data.timestamp))).toBe(false);
+    expect(typeof response.body.data.uptimeSeconds).toBe("number");
   });
 
   it("applies baseline security headers and hides the server fingerprint", async () => {
@@ -71,6 +82,22 @@ describe("API foundation", () => {
       error: {
         code: "INVALID_JSON",
         message: "Request body contains invalid JSON.",
+      },
+    });
+  });
+});
+
+describe("health readiness", () => {
+  it("returns 503 SERVICE_UNAVAILABLE when the database is disconnected", async () => {
+    await disconnectTestDatabase();
+
+    const response = await request(app).get("/api/health").expect(503);
+
+    expect(response.body).toEqual({
+      success: false,
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        message: "The service is not ready to accept requests.",
       },
     });
   });
