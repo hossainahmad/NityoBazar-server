@@ -100,6 +100,14 @@ try {
 
   await database.connectDatabase(process.env.MONGODB_URI);
 
+  // Seed the demo catalogue (8 categories, 5 stores, 40 products) into the
+  // disposable database so the public website has real backend data in E2E.
+  const { seedCatalogue } = await import("../dist/seed/seed-catalogue.service.js");
+  const seeded = await seedCatalogue();
+  console.log(
+    `[e2e-api] Demo catalogue seeded: ${seeded.categories.total} categories, ${seeded.stores.total} stores, ${seeded.products.total} products`,
+  );
+
   const app = createApp({ logger });
   server = app.listen(port, () => {
     console.log(`[e2e-api] NityoBazar API listening on http://localhost:${port} (in-memory MongoDB)`);

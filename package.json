@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "seed:admin": "tsx src/seed/seed-admin.ts"
+    "seed:admin": "tsx src/seed/seed-admin.ts",
+    "seed:catalogue": "tsx src/seed/seed-catalogue.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
