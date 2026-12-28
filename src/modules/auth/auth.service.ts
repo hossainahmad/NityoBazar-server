@@ -1,7 +1,12 @@
+import { randomBytes } from "node:crypto";
+
 import { Types } from "mongoose";
 import type { HydratedDocument } from "mongoose";
+import type { Logger } from "pino";
 
+import { env, isProduction } from "../../config/env.js";
 import { AppError } from "../../lib/app-error.js";
+import type { EmailSender } from "../../lib/email-sender.js";
 import { getDummyPasswordHash, hashPassword, verifyPassword } from "../../lib/password.js";
 import {
   hashToken,
@@ -13,7 +18,13 @@ import {
 } from "../../lib/tokens.js";
 import { UserModel, type User } from "../users/user.model.js";
 import { toPublicUser, type PublicUser } from "../users/user.presenter.js";
-import type { LoginInput, RegisterInput } from "./auth.validation.js";
+import { PasswordResetTokenModel } from "./password-reset-token.model.js";
+import type {
+  ForgotPasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+} from "./auth.validation.js";
 import type { GoogleProfile } from "./google-oauth.js";
 import { SessionModel } from "./session.model.js";
 
@@ -258,6 +269,119 @@ export async function logoutSession(rawToken: string | undefined): Promise<void>
 export async function logoutAllSessions(userId: string): Promise<void> {
   await UserModel.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
   await revokeAllSessions(userId);
+}
+
+export const PASSWORD_RESET_TTL_MINUTES = 30;
+export const GENERIC_PASSWORD_RESET_MESSAGE =
+  "If an account exists for that email, we have sent password reset instructions.";
+
+export interface PasswordResetDeps {
+  emailSender: EmailSender;
+  logger?: Logger;
+}
+
+const INVALID_RESET_TOKEN_MESSAGE = "This password reset link is invalid or has expired.";
+
+/**
+ * Creates a single-use, hashed reset token for an active local account and
+ * delivers the link through the configured email sender. The response is
+ * always generic so callers cannot enumerate registered emails. Production
+ * refuses to pretend an email was sent when SMTP is not configured.
+ */
+export async function requestPasswordReset(
+  input: ForgotPasswordInput,
+  deps: PasswordResetDeps,
+): Promise<{ message: string }> {
+  const { emailSender, logger } = deps;
+
+  if (isProduction && !emailSender.configured) {
+    throw new AppError(
+      503,
+      "EMAIL_NOT_CONFIGURED",
+      "Password reset email delivery is not configured on this server.",
+    );
+  }
+
+  const user = await UserModel.findOne({
+    email: input.email,
+    status: "active",
+    provider: "local",
+  }).select("+passwordHash");
+
+  if (!user || !user.passwordHash) {
+    return { message: GENERIC_PASSWORD_RESET_MESSAGE };
+  }
+
+  const now = new Date();
+  const rawToken = randomBytes(32).toString("hex");
+  const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+
+  // Only the newest link remains usable.
+  await PasswordResetTokenModel.updateMany(
+    { user: user._id, usedAt: null },
+    { $set: { usedAt: now } },
+  );
+  await PasswordResetTokenModel.create({
+    user: user._id,
+    tokenHash: hashToken(rawToken),
+    expiresAt,
+  });
+
+  const resetUrl = new URL("/reset-password", env.CLIENT_ORIGIN);
+  resetUrl.searchParams.set("token", rawToken);
+
+  if (emailSender.configured) {
+    await emailSender.sendPasswordReset({
+      to: user.email,
+      name: user.name,
+      resetUrl: resetUrl.toString(),
+      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+    });
+  } else {
+    // Non-production only: production was rejected above.
+    logger?.info(
+      { email: user.email, resetUrl: resetUrl.toString() },
+      "Password reset link generated (email delivery is not configured)",
+    );
+  }
+
+  return { message: GENERIC_PASSWORD_RESET_MESSAGE };
+}
+
+/**
+ * Consumes a reset token atomically, stores the new password hash, bumps
+ * tokenVersion and revokes every existing session so old cookies stop working.
+ */
+export async function resetPasswordWithToken(input: ResetPasswordInput): Promise<void> {
+  const passwordHash = await hashPassword(input.newPassword);
+  const now = new Date();
+  const tokenHash = hashToken(input.token);
+
+  const token = await PasswordResetTokenModel.findOneAndUpdate(
+    { tokenHash, usedAt: null, expiresAt: { $gt: now } },
+    { $set: { usedAt: now } },
+    { returnDocument: "after" },
+  );
+
+  if (!token) {
+    throw new AppError(400, "INVALID_RESET_TOKEN", INVALID_RESET_TOKEN_MESSAGE);
+  }
+
+  const updated = await UserModel.findOneAndUpdate(
+    { _id: token.user, status: "active", provider: "local" },
+    { $set: { passwordHash }, $inc: { tokenVersion: 1 } },
+    { returnDocument: "after" },
+  );
+
+  if (!updated) {
+    throw new AppError(400, "INVALID_RESET_TOKEN", INVALID_RESET_TOKEN_MESSAGE);
+  }
+
+  await PasswordResetTokenModel.updateMany(
+    { user: updated._id, usedAt: null },
+    { $set: { usedAt: now } },
+  );
+  await revokeAllSessions(updated._id);
 }
 
 async function findOrCreateGoogleUser(

@@ -6,6 +6,7 @@ import type { Logger } from "pino";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/app-error.js";
 import { sendSuccess } from "../../lib/api-response.js";
+import type { EmailSender } from "../../lib/email-sender.js";
 import {
   clearAuthCookies,
   clearOAuthStateCookie,
@@ -26,13 +27,25 @@ import {
   logoutSession,
   refreshAuthSession,
   registerUser,
+  requestPasswordReset,
+  resetPasswordWithToken,
   type SessionMeta,
 } from "./auth.service.js";
-import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from "./auth.validation.js";
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+  type ForgotPasswordInput,
+  type LoginInput,
+  type RegisterInput,
+  type ResetPasswordInput,
+} from "./auth.validation.js";
 import type { GoogleOAuthClient } from "./google-oauth.js";
 
 export interface AuthRouterDeps {
   googleOAuth: GoogleOAuthClient;
+  emailSender: EmailSender;
   logger?: Logger;
 }
 
@@ -93,7 +106,7 @@ function redirectToClientPath(res: Response, path: string): void {
 }
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
-  const { googleOAuth, logger } = deps;
+  const { googleOAuth, emailSender, logger } = deps;
   const authRouter = Router();
 
   authRouter.post("/register", validate({ body: registerSchema }), async (req, res) => {
@@ -148,6 +161,29 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
   authRouter.get("/me", requireAuth, (req, res) => {
     sendSuccess(res, { user: req.user });
   });
+
+  // --- Password reset -------------------------------------------------------
+
+  authRouter.post(
+    "/forgot-password",
+    validate({ body: forgotPasswordSchema }),
+    async (req, res) => {
+      const input = getValidated<ForgotPasswordInput>(req, "body");
+      const result = await requestPasswordReset(input, { emailSender, logger });
+      sendSuccess(res, result);
+    },
+  );
+
+  authRouter.post(
+    "/reset-password",
+    validate({ body: resetPasswordSchema }),
+    async (req, res) => {
+      const input = getValidated<ResetPasswordInput>(req, "body");
+      await resetPasswordWithToken(input);
+      clearAuthCookies(res);
+      sendSuccess(res, { reset: true });
+    },
+  );
 
   // --- Google OAuth 2.0 (Authorization Code + PKCE) -------------------------
 

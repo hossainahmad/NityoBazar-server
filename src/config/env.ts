@@ -63,6 +63,23 @@ const envSchema = z
     CLOUDINARY_API_KEY: optionalString,
     CLOUDINARY_API_SECRET: optionalString,
 
+    // --- Email delivery for password resets (optional) ------------------------
+    SMTP_HOST: optionalString,
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_USER: optionalString,
+    SMTP_PASS: optionalString,
+    MAIL_FROM: z.string().trim().min(1).max(254).default("NityoBazar <no-reply@nityobazar.test>"),
+
+    // --- SSLCommerz payments (optional until sandbox/live credentials exist) --
+    SSLCOMMERZ_STORE_ID: optionalString,
+    SSLCOMMERZ_STORE_PASSWORD: optionalString,
+    SSLCOMMERZ_IS_SANDBOX: z
+      .preprocess(
+        blankToUndefined,
+        z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+      )
+      .transform((value) => value ?? true),
+
     // --- Marketplace pricing defaults (integer poisha; mirrored on the client) -
     DELIVERY_FEE_POISHA: z.coerce.number().int().min(0).default(6000),
     FREE_DELIVERY_THRESHOLD_POISHA: z.coerce.number().int().min(0).default(150000),

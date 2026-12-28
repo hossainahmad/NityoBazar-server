@@ -52,14 +52,21 @@ ensure("JWT_ACCESS_SECRET", "e2e-only-access-secret-0123456789-abcdefghijklmnopq
 ensure("JWT_REFRESH_SECRET", "e2e-only-refresh-secret-9876543210-zyxwvutsrqponmlkjihgfedcba");
 process.env.PORT = String(port);
 process.env.API_PUBLIC_URL = `http://localhost:${port}`;
-// Google OAuth and Cloudinary are intentionally not configured for E2E runs.
+// External integrations are intentionally not configured for E2E runs:
+// Google sign-in -> 503, uploads -> 503, SSLCommerz -> 503 and password-reset
+// email delivery is logged (production-like server still has no live secrets).
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.GOOGLE_CLIENT_SECRET = "";
 process.env.CLOUDINARY_CLOUD_NAME = "";
 process.env.CLOUDINARY_API_KEY = "";
 process.env.CLOUDINARY_API_SECRET = "";
+process.env.SMTP_HOST = "";
+process.env.SMTP_USER = "";
+process.env.SMTP_PASS = "";
+process.env.SSLCOMMERZ_STORE_ID = "";
+process.env.SSLCOMMERZ_STORE_PASSWORD = "";
 
-const { MongoMemoryServer } = await import("mongodb-memory-server");
+const { MongoMemoryReplSet } = await import("mongodb-memory-server");
 
 let mongo = null;
 let server = null;
@@ -97,8 +104,8 @@ process.on("SIGTERM", () => {
 });
 
 try {
-  mongo = await MongoMemoryServer.create({ instance: { dbName: "nityobazar_e2e" } });
-  process.env.MONGODB_URI = mongo.getUri();
+  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, dbName: "nityobazar_e2e" } });
+  process.env.MONGODB_URI = mongo.getUri("nityobazar_e2e");
 
   const { createApp } = await import("../dist/app.js");
   const database = await import("../dist/config/database.js");

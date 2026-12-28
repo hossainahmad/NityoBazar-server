@@ -6,30 +6,39 @@ import type { Logger } from "pino";
 
 import { allowedOrigins, env } from "./config/env.js";
 import { createRequestLogger, logger as defaultLogger } from "./config/logger.js";
+import { createSmtpEmailSender, type EmailSender } from "./lib/email-sender.js";
 import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { createRateLimiters, type RateLimitOptions } from "./middleware/rate-limit.js";
 import { verifyRequestOrigin } from "./middleware/verify-origin.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createGoogleOAuthClient, type GoogleOAuthClient } from "./modules/auth/google-oauth.js";
+import { createCartRouter } from "./modules/carts/cart.routes.js";
 import { createCategoriesRouter } from "./modules/categories/category.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { createOrdersRouter } from "./modules/orders/order.routes.js";
+import { createPaymentsRouter } from "./modules/payments/payment.routes.js";
+import { createSslCommerzGateway, type SslCommerzGateway } from "./modules/payments/sslcommerz.gateway.js";
 import { createProductsRouter } from "./modules/products/product.routes.js";
 import { createStoresRouter } from "./modules/stores/store.routes.js";
 import { createCloudinaryImageStorage, type ImageStorage } from "./modules/uploads/image-storage.js";
 import { createUploadsRouter } from "./modules/uploads/uploads.routes.js";
+import { createUsersRouter } from "./modules/users/user.routes.js";
 
 export interface AppOptions {
   logger?: Logger;
   rateLimits?: RateLimitOptions;
   googleOAuth?: GoogleOAuthClient;
   imageStorage?: ImageStorage;
+  emailSender?: EmailSender;
+  sslCommerzGateway?: SslCommerzGateway;
 }
 
 /**
  * Builds the Express application without binding a port (so tests can use
  * supertest and the server entrypoint stays separate from app wiring).
- * External integrations (Google OAuth, Cloudinary) can be injected for tests.
+ * External integrations (Google OAuth, Cloudinary, SMTP, SSLCommerz) can be
+ * injected for tests.
  */
 export function createApp(options: AppOptions = {}): Express {
   const log = options.logger ?? defaultLogger;
@@ -46,6 +55,22 @@ export function createApp(options: AppOptions = {}): Express {
       cloudName: env.CLOUDINARY_CLOUD_NAME,
       apiKey: env.CLOUDINARY_API_KEY,
       apiSecret: env.CLOUDINARY_API_SECRET,
+    });
+  const emailSender =
+    options.emailSender ??
+    createSmtpEmailSender({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      user: env.SMTP_USER,
+      pass: env.SMTP_PASS,
+      from: env.MAIL_FROM,
+    });
+  const sslCommerzGateway =
+    options.sslCommerzGateway ??
+    createSslCommerzGateway({
+      storeId: env.SSLCOMMERZ_STORE_ID,
+      storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
+      sandbox: env.SSLCOMMERZ_IS_SANDBOX,
     });
   const limiters = createRateLimiters(options.rateLimits);
 
@@ -75,7 +100,17 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
   // CSRF: Origin/Referer verification for unsafe methods + global rate limit.
-  app.use("/api", verifyRequestOrigin(allowedOrigins));
+  // Gateway callbacks are unauthenticated server-to-server POSTs validated via
+  // the gateway API, so they are exempt from browser-origin checks (no cookies
+  // are relied on there).
+  const originCheck = verifyRequestOrigin(allowedOrigins);
+  app.use("/api", (req, res, next) => {
+    if (req.originalUrl.startsWith("/api/payments/sslcommerz/")) {
+      next();
+      return;
+    }
+    originCheck(req, res, next);
+  });
   if (limiters.global) {
     app.use("/api", limiters.global);
   }
@@ -84,7 +119,7 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(
     "/api/auth",
     ...(limiters.auth ? [limiters.auth] : []),
-    createAuthRouter({ googleOAuth, logger: log }),
+    createAuthRouter({ googleOAuth, emailSender, logger: log }),
   );
   app.use("/api/admin", createAdminRouter());
   app.use("/api/uploads", createUploadsRouter({ imageStorage, uploadLimiter: limiters.upload }));
@@ -94,7 +129,19 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/api/categories", createCategoriesRouter());
   app.use("/api/stores", createStoresRouter());
 
-  // Cart, order, payment and manager routers arrive in Phases 5–7.
+  // Customer features (Phase 5): profile, cart, orders and payments.
+  app.use("/api/users", createUsersRouter());
+  app.use("/api/cart", createCartRouter());
+  app.use(
+    "/api/orders",
+    createOrdersRouter({ sslCommerzGateway, logger: log }),
+  );
+  app.use(
+    "/api/payments",
+    createPaymentsRouter({ sslCommerzGateway, logger: log }),
+  );
+
+  // Manager/store dashboards arrive in Phases 6–7.
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(log));
