@@ -38,6 +38,13 @@ ensure("PORT", String(port));
 ensure("CLIENT_ORIGIN", clientOrigin);
 ensure("LOG_LEVEL", "warn");
 ensure("BCRYPT_ROUNDS", "10");
+// The E2E suite sends hundreds of requests from one loopback IP (browser +
+// Next.js server-side renders); raise the production default rate limits so
+// the functional assertions are not throttled. Unit/integration tests cover
+// the real limiter behaviour directly.
+ensure("RATE_LIMIT_MAX", "100000");
+ensure("AUTH_RATE_LIMIT_MAX", "100000");
+ensure("UPLOAD_RATE_LIMIT_MAX", "100000");
 // Plain-HTTP localhost E2E: cookies are httpOnly + SameSite=Lax but not Secure.
 ensure("COOKIE_SECURE", "false");
 // Obviously fake, E2E-only JWT secrets (distinct, each > 32 characters).
