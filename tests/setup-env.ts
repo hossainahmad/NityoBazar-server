@@ -35,6 +35,16 @@ process.env.CLOUDINARY_CLOUD_NAME = "";
 process.env.CLOUDINARY_API_KEY = "";
 process.env.CLOUDINARY_API_SECRET = "";
 
+process.env.SMTP_HOST = "";
+process.env.SMTP_PORT = "587";
+process.env.SMTP_USER = "";
+process.env.SMTP_PASS = "";
+process.env.MAIL_FROM = "NityoBazar <no-reply@nityobazar.test>";
+
+process.env.SSLCOMMERZ_STORE_ID = "";
+process.env.SSLCOMMERZ_STORE_PASSWORD = "";
+process.env.SSLCOMMERZ_IS_SANDBOX = "true";
+
 process.env.DELIVERY_FEE_POISHA = "6000";
 process.env.FREE_DELIVERY_THRESHOLD_POISHA = "150000";
 
