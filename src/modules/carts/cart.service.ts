@@ -1,4 +1,4 @@
-import { Types, type ClientSession } from "mongoose";
+import mongoose, { Types, type ClientSession } from "mongoose";
 
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/app-error.js";
@@ -124,7 +124,10 @@ export async function resolveCartItems(
 
   const products =
     productIds.length > 0
-      ? await withSession(ProductModel.find({ _id: { $in: productIds } }), session).lean()
+      ? await withSession(
+          ProductModel.find({ _id: mongoose.trusted({ $in: productIds }) }),
+          session,
+        ).lean()
       : [];
 
   const storeIds = [
@@ -138,10 +141,16 @@ export async function resolveCartItems(
 
   const [stores, categories] = await Promise.all([
     storeIds.length > 0
-      ? withSession(StoreModel.find({ _id: { $in: storeIds } }), session).lean()
+      ? withSession(
+          StoreModel.find({ _id: mongoose.trusted({ $in: storeIds }) }),
+          session,
+        ).lean()
       : Promise.resolve([]),
     categoryIds.length > 0
-      ? withSession(CategoryModel.find({ _id: { $in: categoryIds } }), session).lean()
+      ? withSession(
+          CategoryModel.find({ _id: mongoose.trusted({ $in: categoryIds }) }),
+          session,
+        ).lean()
       : Promise.resolve([]),
   ]);
 

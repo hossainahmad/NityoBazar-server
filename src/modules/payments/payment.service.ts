@@ -197,7 +197,10 @@ async function markPaymentFailedOrCancelled(
 
       if (pendingOrders.length > 0) {
         await OrderModel.updateMany(
-          { _id: { $in: pendingOrders.map((order) => order._id) }, status: "pending" },
+          {
+            _id: mongoose.trusted({ $in: pendingOrders.map((order) => order._id) }),
+            status: "pending",
+          },
           {
             $set: {
               status: "cancelled",

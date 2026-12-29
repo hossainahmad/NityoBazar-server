@@ -223,7 +223,10 @@ async function compensateFailedInit(
 
       if (pendingOrders.length > 0) {
         await OrderModel.updateMany(
-          { _id: { $in: pendingOrders.map((order) => order._id) }, status: "pending" },
+          {
+            _id: mongoose.trusted({ $in: pendingOrders.map((order) => order._id) }),
+            status: "pending",
+          },
           {
             $set: {
               status: "cancelled",
@@ -309,7 +312,7 @@ export async function placeOrder(
           {
             _id: new Types.ObjectId(item.productId),
             isActive: true,
-            stock: { $gte: item.quantity },
+            stock: mongoose.trusted({ $gte: item.quantity }),
           },
           { $inc: { stock: -item.quantity } },
           { session, returnDocument: "after" },
@@ -540,7 +543,10 @@ export async function listCustomerOrders(
   const [storeMap, payments] = await Promise.all([
     loadStoreSummaries(items.flatMap((group) => group.orders.map((order) => order.store))),
     checkoutGroups.length > 0
-      ? PaymentModel.find({ customer, checkoutGroup: { $in: checkoutGroups } })
+      ? PaymentModel.find({
+          customer,
+          checkoutGroup: mongoose.trusted({ $in: checkoutGroups }),
+        })
           .sort({ createdAt: 1 })
           .lean()
       : Promise.resolve([]),
@@ -718,7 +724,10 @@ export async function cancelCustomerOrder(
       }
 
       const updateResult = await OrderModel.updateMany(
-        { _id: { $in: orders.map((order) => order._id) }, status: "pending" },
+        {
+          _id: mongoose.trusted({ $in: orders.map((order) => order._id) }),
+          status: "pending",
+        },
         {
           $set: {
             status: "cancelled",

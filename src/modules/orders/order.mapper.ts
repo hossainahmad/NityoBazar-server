@@ -1,4 +1,4 @@
-import type { Types } from "mongoose";
+import mongoose, { type Types } from "mongoose";
 
 import { StoreModel } from "../stores/store.model.js";
 import { toPublicOrder, type PublicOrder, type PublicOrderStore } from "./order.presenter.js";
@@ -11,7 +11,7 @@ export async function loadStoreSummaries(
   const uniqueIds = [...new Set(storeIds.map((id) => id.toString()))];
   if (uniqueIds.length === 0) return new Map();
 
-  const stores = await StoreModel.find({ _id: { $in: uniqueIds } })
+  const stores = await StoreModel.find({ _id: mongoose.trusted({ $in: uniqueIds }) })
     .select({ name: 1, slug: 1, logoUrl: 1, address: 1, phone: 1 })
     .lean();
 

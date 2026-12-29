@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import type { HydratedDocument } from "mongoose";
 import type { Logger } from "pino";
 
@@ -358,7 +358,7 @@ export async function resetPasswordWithToken(input: ResetPasswordInput): Promise
   const tokenHash = hashToken(input.token);
 
   const token = await PasswordResetTokenModel.findOneAndUpdate(
-    { tokenHash, usedAt: null, expiresAt: { $gt: now } },
+    { tokenHash, usedAt: null, expiresAt: mongoose.trusted({ $gt: now }) },
     { $set: { usedAt: now } },
     { returnDocument: "after" },
   );

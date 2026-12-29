@@ -17,6 +17,11 @@ export async function connectTestDatabase(label: string): Promise<void> {
 
   const dbName = `nb_${label.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${randomBytes(4).toString("hex")}`;
 
+  // Mirror the production connection settings from config/database.ts so tests
+  // catch filters that sanitizeFilter would wrap at runtime.
+  mongoose.set("sanitizeFilter", true);
+  mongoose.set("strictQuery", true);
+
   await mongoose.connect(baseUri, { dbName });
 
   // Wait for every registered model's indexes to finish building so unique /
