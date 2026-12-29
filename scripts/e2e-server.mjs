@@ -19,9 +19,10 @@ if (!existsSync(appEntry)) {
   process.exit(1);
 }
 
-// MongoDB 6.0 is pinned for the same Windows compatibility reason as the Vitest
-// global setup (newer builds need a VC++ runtime missing on some hosts).
-process.env.MONGOMS_VERSION ??= "6.0.19";
+// MongoDB 7.0 is pinned for the same Windows compatibility reason as the Vitest
+// global setup (6.0 crashed under parallel test load; 8.3+ needs a newer
+// Windows entrypoint/runtime than this host provides).
+process.env.MONGOMS_VERSION ??= "7.0.28";
 
 const port = Number(process.env.PORT ?? 4000);
 const clientOrigin = process.env.CLIENT_ORIGIN ?? "http://localhost:3000";

@@ -703,7 +703,8 @@ describe("seed:catalogue CLI", () => {
         expect(String(tomatoAfter?._id)).toBe(String(tomato?._id));
         expect((tomatoAfter?.createdAt as Date).toISOString()).toBe(originalCreatedAt.toISOString());
       } finally {
-        await connection.dropDatabase();
+        // The CLI test uses its own uniquely named database on the in-memory
+        // server; avoid concurrent dropDatabase calls (see helpers/database.ts).
         await connection.close();
       }
     },

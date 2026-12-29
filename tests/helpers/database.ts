@@ -35,9 +35,14 @@ export async function clearTestDatabase(): Promise<void> {
   await Promise.all(collections.map((collection) => collection.deleteMany({})));
 }
 
-/** Drops the test database and closes the connection. Call in `afterAll`. */
+/**
+ * Closes the connection. Each test file connects to its own uniquely named
+ * database on the throwaway in-memory server, so there is nothing to clean up
+ * here and we intentionally avoid `dropDatabase()`: concurrent database drops
+ * during parallel runs triggered a Windows replset coordinator crash (access
+ * violation in ReplCoordExtern) even when every test had passed.
+ */
 export async function disconnectTestDatabase(): Promise<void> {
   if (mongoose.connection.readyState === 0) return;
-  await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 }

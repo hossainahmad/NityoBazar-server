@@ -8,12 +8,14 @@ import type { TestProject } from "vitest/node";
  * replica set is required so order placement can use multi-document
  * transactions (stock decrement + order/payment writes roll back atomically).
  *
- * MongoDB 6.0 is pinned because MongoDB 7+/8+ Windows builds require a newer
- * Visual C++ runtime than some local/CI Windows images provide. The binary is
- * cached under node_modules/.cache and downloaded automatically on first use.
+ * MongoDB 7.0 is pinned because MongoDB 6.0 builds crashed the Windows host
+ * under parallel test load (access violation in the replset coordinator), while
+ * MongoDB 8.3+ Windows builds need a newer Windows runtime/entrypoint than this
+ * host provides. The binary is cached outside the repo and downloaded
+ * automatically on first use (requires the VC++ 2015-2022 x64 runtime).
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  process.env.MONGOMS_VERSION ??= "6.0.19";
+  process.env.MONGOMS_VERSION ??= "7.0.28";
 
   const mongo = await MongoMemoryReplSet.create({
     replSet: { count: 1, dbName: "nityobazar_test" },

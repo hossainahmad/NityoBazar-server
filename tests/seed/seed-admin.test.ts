@@ -567,14 +567,18 @@ function runSeedCli(env: Record<string, string | undefined>): Promise<CliResult>
 
 describe("seed-admin CLI", () => {
   const baseUri = injectMongoUri() ?? process.env.MONGODB_URI ?? "";
-  const dbName = `nb_seed_cli_${randomBytes(4).toString("hex")}`;
-  const cliUrl = new URL(baseUri);
-  cliUrl.pathname = `/${dbName}`;
-  const cliUri = cliUrl.toString();
+  // Each CLI test gets its own database so tests never leak data into each
+  // other without relying on concurrent dropDatabase calls.
+  const makeCliUri = () => {
+    const cliUrl = new URL(baseUri);
+    cliUrl.pathname = `/nb_seed_cli_${randomBytes(4).toString("hex")}`;
+    return cliUrl.toString();
+  };
 
   it(
     "exits non-zero with readable configuration errors and never prints the password",
     async () => {
+      const cliUri = makeCliUri();
       const result = await runSeedCli({
         MONGODB_URI: cliUri,
         ADMIN_EMAIL: "not-an-email",
@@ -595,6 +599,7 @@ describe("seed-admin CLI", () => {
   it(
     "creates, leaves untouched and updates an admin against a real MongoDB database",
     async () => {
+      const cliUri = makeCliUri();
       const baseEnv = {
         MONGODB_URI: cliUri,
         ADMIN_EMAIL: "CLI.Admin@Example.com",
@@ -658,7 +663,8 @@ describe("seed-admin CLI", () => {
         expect(await verifyPassword("CliSecret2", newHash)).toBe(true);
         expect(await verifyPassword("CliSecret1", newHash)).toBe(false);
       } finally {
-        await connection.dropDatabase();
+        // The CLI tests use uniquely named databases on the in-memory server;
+        // avoid concurrent dropDatabase calls (see helpers/database.ts).
         await connection.close();
       }
     },
@@ -668,6 +674,7 @@ describe("seed-admin CLI", () => {
   it(
     "reports a conflict with a non-admin account and exits non-zero",
     async () => {
+      const cliUri = makeCliUri();
       const connection = await mongoose.createConnection(cliUri).asPromise();
       try {
         await connection.collection("users").insertOne({
@@ -699,7 +706,6 @@ describe("seed-admin CLI", () => {
         expect(docs[0]).toMatchObject({ name: "Existing Customer", role: "customer" });
         expect(docs[0]?.passwordHash).toBeUndefined();
       } finally {
-        await connection.dropDatabase();
         await connection.close();
       }
     },
