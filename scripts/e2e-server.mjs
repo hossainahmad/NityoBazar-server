@@ -122,6 +122,33 @@ try {
     `[e2e-api] Demo catalogue seeded: ${seeded.categories.total} categories, ${seeded.stores.total} stores, ${seeded.products.total} products`,
   );
 
+  // E2E-only store manager assigned to the seeded "Shonali Bazar" store.
+  // Credentials are intentionally fixed and public for the disposable test
+  // database (manager.e2e@nityobazar.test / Password1); never created in
+  // production seeding.
+  const { UserModel } = await import("../dist/modules/users/user.model.js");
+  const { StoreModel } = await import("../dist/modules/stores/store.model.js");
+  const { hashPassword } = await import("../dist/lib/password.js");
+  const e2eManager = await UserModel.create({
+    name: "E2E Store Manager",
+    email: "manager.e2e@nityobazar.test",
+    passwordHash: await hashPassword("Password1"),
+    role: "manager",
+    status: "active",
+    provider: "local",
+  });
+  const assignedStore = await StoreModel.findOneAndUpdate(
+    { slug: "shonali-bazar" },
+    { $set: { manager: e2eManager._id } },
+    { new: true },
+  );
+  if (!assignedStore) {
+    throw new Error("Seeded store 'shonali-bazar' was not found for the E2E manager.");
+  }
+  console.log(
+    `[e2e-api] E2E manager ready: ${e2eManager.email} → store ${assignedStore.slug}`,
+  );
+
   const app = createApp({ logger });
   server = app.listen(port, () => {
     console.log(`[e2e-api] NityoBazar API listening on http://localhost:${port} (in-memory MongoDB)`);

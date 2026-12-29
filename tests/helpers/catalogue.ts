@@ -41,6 +41,7 @@ export interface StoreFactoryInput {
   phone?: string;
   openingHours?: string | null;
   isActive?: boolean;
+  manager?: Types.ObjectId | string;
 }
 
 /** Inserts a store document directly (bypasses HTTP; validation still runs). */
@@ -55,6 +56,7 @@ export async function createStore(input: StoreFactoryInput): Promise<HydratedDoc
     phone: input.phone ?? "+880 1711-000000",
     openingHours: input.openingHours ?? "Daily · 8:00 AM – 10:00 PM",
     isActive: input.isActive ?? true,
+    manager: input.manager ?? null,
   });
 }
 
@@ -95,12 +97,13 @@ export async function createProduct(
   });
 
   if (input.createdAt) {
-    await ProductModel.updateOne(
+    // Mongoose marks createdAt immutable, so bypass it with the raw driver.
+    await ProductModel.collection.updateOne(
       { _id: created._id },
-      { $set: { createdAt: input.createdAt } },
-      { timestamps: false },
+      { $set: { createdAt: input.createdAt, updatedAt: input.createdAt } },
     );
     created.createdAt = input.createdAt;
+    created.updatedAt = input.createdAt;
   }
 
   return created;
