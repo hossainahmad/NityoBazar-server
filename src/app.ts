@@ -16,6 +16,7 @@ import { createGoogleOAuthClient, type GoogleOAuthClient } from "./modules/auth/
 import { createCartRouter } from "./modules/carts/cart.routes.js";
 import { createCategoriesRouter } from "./modules/categories/category.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { createManagerRouter } from "./modules/manager/manager.routes.js";
 import { createOrdersRouter } from "./modules/orders/order.routes.js";
 import { createPaymentsRouter } from "./modules/payments/payment.routes.js";
 import { createSslCommerzGateway, type SslCommerzGateway } from "./modules/payments/sslcommerz.gateway.js";
@@ -141,7 +142,8 @@ export function createApp(options: AppOptions = {}): Express {
     createPaymentsRouter({ sslCommerzGateway, logger: log }),
   );
 
-  // Manager/store dashboards arrive in Phases 6–7.
+  // Store manager features (Phase 6): own store, products, inventory and orders.
+  app.use("/api/manager", createManagerRouter());
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(log));
