@@ -151,6 +151,18 @@ try {
     `[e2e-api] E2E manager ready: ${e2eManager.email} → store ${assignedStore.slug}`,
   );
 
+  // E2E-only administrator for the admin workspace / manager-approval tests.
+  // Fixed public credentials are safe only because this database is disposable.
+  const e2eAdmin = await UserModel.create({
+    name: "E2E Administrator",
+    email: "admin.e2e@nityobazar.test",
+    passwordHash: await hashPassword("Password1"),
+    role: "admin",
+    status: "active",
+    provider: "local",
+  });
+  console.log(`[e2e-api] E2E admin ready: ${e2eAdmin.email}`);
+
   const app = createApp({ logger });
   server = app.listen(port, () => {
     console.log(`[e2e-api] NityoBazar API listening on http://localhost:${port} (in-memory MongoDB)`);

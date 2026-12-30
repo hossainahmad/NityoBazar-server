@@ -17,7 +17,7 @@ NityoBazar connects neighbourhood grocery stores with customers in one marketpla
 - **Public catalogue:** categories, stores and products APIs with search, filtering, sorting and pagination; deterministic demo catalogue seeding.
 - **Customer shopping flow:** profile management, cart operations, checkout, order creation/history/details, payment initiation and callback handling.
 - **Store manager workspace:** assigned store profile, product creation/editing, inventory updates and order lifecycle management scoped to the manager's store.
-- **Admin tools:** manager listing/search and approval/rejection workflows, plus a role- and folder-restricted Cloudinary image upload endpoint.
+- **Admin tools:** admin-only manager listing/search, approval/activation and deactivation of manager accounts, plus a role- and folder-restricted Cloudinary image upload endpoint.
 - **Seeding and bootstrap:** idempotent admin seed and demo catalogue seed services with CLI entry points.
 - **Explicit integration boundaries:** Google OAuth, Cloudinary uploads, password-reset email (SMTP), SSLCommerz payments and Gemini AI return clear `503 ..._NOT_CONFIGURED` responses when credentials are absent instead of faking behaviour.
 - **Observability and config:** fail-fast validated environment configuration, structured Pino logging, MongoDB connection lifecycle and health/readiness endpoint.
@@ -101,6 +101,18 @@ The API listens on `http://localhost:4000` by default. Environment variables are
 
 Everything else has sensible local defaults; see `.env.example` for the full documented list (CORS/CSRF origins, rate limits, pricing, admin seeding).
 
+### Creating the administrator account
+
+Administrators are never created by public registration. To create or update the initial admin account, set these values in your local `.env` (never commit it) and run `npm run seed:admin`:
+
+| Variable | Notes |
+| --- | --- |
+| `ADMIN_NAME` | Display name (2-80 characters; defaults to `Platform Administrator`) |
+| `ADMIN_EMAIL` | Login email; must not already belong to a non-admin account |
+| `ADMIN_PASSWORD` | 6-72 characters with at least one uppercase and one lowercase letter |
+
+The seed is idempotent: re-running it updates the name/password, reactivates the account and revokes existing admin sessions when credentials change. Sign in at the client's `/login` page and the admin is taken to `/admin`.
+
 ### Optional integrations
 
 When credentials are absent, the related endpoints answer with an explicit `503 ..._NOT_CONFIGURED` error rather than falling back to fake behaviour:
@@ -129,14 +141,14 @@ Run from the repository root:
 
 ### E2E API launcher
 
-`scripts/e2e-server.mjs` starts the **compiled** server (`npm run build` first) against a disposable in-memory MongoDB with the demo catalogue and an E2E store manager (`manager.e2e@nityobazar.test` / `Password1` on `shonali-bazar`). External integrations stay unconfigured.
+`scripts/e2e-server.mjs` starts the **compiled** server (`npm run build` first) against a disposable in-memory MongoDB with the demo catalogue, an E2E store manager (`manager.e2e@nityobazar.test` / `Password1` on `shonali-bazar`) and an E2E administrator (`admin.e2e@nityobazar.test` / `Password1`). External integrations stay unconfigured. These fixed credentials exist only in the disposable E2E database; production admins are created with `npm run seed:admin` from `ADMIN_*` env values.
 
 ```bash
 npm run build
 node scripts/e2e-server.mjs     # serves http://localhost:4000 until stopped
 ```
 
-The client repository's Playwright suite expects this API on `:4000` (or can launch it automatically via `E2E_API_COMMAND`).
+For a zero-config local demo, run this launcher and open the client at `http://localhost:3000/login`, then sign in with the E2E admin or manager credentials above. The client repository's Playwright suite expects this API on `:4000` (or can launch it automatically via `E2E_API_COMMAND`).
 
 ## Project structure
 
