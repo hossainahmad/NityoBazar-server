@@ -38,7 +38,7 @@ export const deliveryAddressInputSchema = z.object({
 export const checkoutSchema = z.object({
   mode: z.enum(["preview", "place"], { error: "Mode must be preview or place." }).default("place"),
   paymentMethod: z
-    .enum(["cod", "sslcommerz"], { error: "Payment method must be COD or SSLCommerz." })
+    .enum(["cod", "sslcommerz", "stripe"], { error: "Payment method must be COD, SSLCommerz or Stripe." })
     .default("cod"),
   deliveryAddress: deliveryAddressInputSchema,
 });

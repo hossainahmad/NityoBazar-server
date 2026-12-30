@@ -54,6 +54,8 @@ describe("environment validation", () => {
     expect(parsed.CLOUDINARY_CLOUD_NAME).toBeUndefined();
     expect(parsed.CLOUDINARY_API_KEY).toBeUndefined();
     expect(parsed.CLOUDINARY_API_SECRET).toBeUndefined();
+    expect(parsed.STRIPE_SECRET_KEY).toBeUndefined();
+    expect(parsed.STRIPE_WEBHOOK_SECRET).toBeUndefined();
   });
 
   it.each([
@@ -91,6 +93,8 @@ describe("environment validation", () => {
         GEMINI_MODEL: "gemini-2.5-flash-lite",
         AI_DAILY_MESSAGE_LIMIT: "12",
         AI_RATE_LIMIT_MAX: "5",
+        STRIPE_SECRET_KEY: "  sk_test_example  ",
+        STRIPE_WEBHOOK_SECRET: "  whsec_example  ",
       }),
     );
 
@@ -98,6 +102,8 @@ describe("environment validation", () => {
     expect(parsed.GEMINI_API_KEY).toBe("test-gemini-key");
     expect(parsed.GEMINI_MODEL).toBe("gemini-2.5-flash-lite");
     expect(parsed.AI_DAILY_MESSAGE_LIMIT).toBe(12);
+    expect(parsed.STRIPE_SECRET_KEY).toBe("sk_test_example");
+    expect(parsed.STRIPE_WEBHOOK_SECRET).toBe("whsec_example");
     expect(parsed.AI_RATE_LIMIT_MAX).toBe(5);
     expect(parsed.GOOGLE_CLIENT_SECRET).toBe("google-client-secret");
     expect(parsed.CLOUDINARY_CLOUD_NAME).toBe("demo-cloud");

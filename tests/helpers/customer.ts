@@ -13,6 +13,13 @@ import type {
   SslCommerzInitResult,
   SslCommerzValidationResult,
 } from "../../src/modules/payments/sslcommerz.gateway.js";
+import {
+  type StripeCheckoutInput,
+  type StripeCheckoutResult,
+  type StripeGateway,
+  type StripeWebhookEvent,
+} from "../../src/modules/payments/stripe.gateway.js";
+import { AppError } from "../../src/lib/app-error.js";
 import type { User } from "../../src/modules/users/user.model.js";
 import { cookieHeader, type CookieJar } from "./auth.js";
 
@@ -60,6 +67,41 @@ export class FakeSslCommerzGateway implements SslCommerzGateway {
       throw new Error(`Unexpected val_id in test: ${input.valId}`);
     }
     return result;
+  }
+}
+
+/** Deterministic fake Stripe client for Checkout and webhook integration tests. */
+export class FakeStripeGateway implements StripeGateway {
+  readonly configured: boolean;
+  readonly checkoutCalls: StripeCheckoutInput[] = [];
+  readonly expiredSessionIds: string[] = [];
+  readonly webhookCalls: Array<{ payload: string; signature: string }> = [];
+  webhookEvent: StripeWebhookEvent | null = null;
+  checkoutUrl = "https://checkout.stripe.com/c/pay/cs_test_checkout";
+
+  constructor(configured = true) {
+    this.configured = configured;
+  }
+
+  async createCheckoutSession(input: StripeCheckoutInput): Promise<StripeCheckoutResult> {
+    this.checkoutCalls.push(input);
+    const sessionId = `cs_test_${this.checkoutCalls.length}`;
+    return { sessionId, checkoutUrl: this.checkoutUrl };
+  }
+
+  async expireCheckoutSession(sessionId: string): Promise<void> {
+    this.expiredSessionIds.push(sessionId);
+  }
+
+  verifyWebhook(payload: Buffer, signature: string): StripeWebhookEvent {
+    this.webhookCalls.push({ payload: payload.toString("utf8"), signature });
+    if (signature !== "stripe-signature-test") {
+      throw new AppError(400, "INVALID_PAYMENT_CALLBACK", "Stripe webhook signature is invalid.");
+    }
+    if (!this.webhookEvent) {
+      throw new AppError(400, "INVALID_PAYMENT_CALLBACK", "Stripe webhook event is missing.");
+    }
+    return this.webhookEvent;
   }
 }
 

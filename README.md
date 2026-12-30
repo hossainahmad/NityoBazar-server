@@ -21,7 +21,7 @@ NityoBazar connects neighbourhood grocery stores with customers in one marketpla
 - **Admin tools:** admin-only platform overview and 7–90 day analytics, manager listing/search and approval/activation/deactivation, store CRUD with active-manager assignment, category CRUD, a searchable/filterable transaction ledger and a role- and folder-restricted Cloudinary image upload endpoint. Deletes are dependency-safe: stores with products/orders and categories with products return `409` conflicts instead of orphaning data.
 - **Shopping assistant:** authenticated `POST /api/ai/chat` and `GET /api/ai/conversations` endpoints backed by Google Gemini through the server-only `@google/genai` SDK. Catalogue retrieval is limited to active, in-stock products in active categories and stores; a strict prompt forbids inventing prices/stock and asks for JSON `{reply, productIds}`, and the server re-resolves referenced product IDs from the database (max 6, deduplicated) before returning real product cards. Per-user history is stored in `AiConversation` (latest 40 messages, 10 used as model context) with a UTC-day message limit and an IP rate limit; missing keys, timeouts, empty responses and upstream errors return distinct explicit error codes.
 - **Seeding and bootstrap:** idempotent admin seed and demo catalogue seed services with CLI entry points.
-- **Explicit integration boundaries:** Google OAuth, Cloudinary uploads, password-reset email (SMTP), SSLCommerz payments and Gemini AI return clear `503 ..._NOT_CONFIGURED` responses when credentials are absent instead of faking behaviour.
+- **Explicit integration boundaries:** Google OAuth, Cloudinary uploads, password-reset email (SMTP), SSLCommerz and Stripe payments and Gemini AI return clear `503 ..._NOT_CONFIGURED` responses when credentials are absent instead of faking behaviour.
 - **Observability and config:** fail-fast validated environment configuration, structured Pino logging, MongoDB connection lifecycle and health/readiness endpoint.
 - **Testing:** Vitest + Supertest integration suite against a disposable in-memory MongoDB replica set, seed CLI tests, and a compiled-server E2E launcher.
 
@@ -54,6 +54,7 @@ NityoBazar connects neighbourhood grocery stores with customers in one marketpla
 | `cloudinary` | `^2.12.1` | Product/store/profile image hosting integration |
 | `nodemailer` | `^11.4.1` | Password-reset email delivery |
 | `multer` | `^2.5.0` | Multipart image upload handling |
+| `stripe` | `^23.4.0` | Stripe Checkout sessions and signature-verified webhooks |
 | `@google/genai` | `^3.12.0` | Server-only Google Gemini client for the shopping assistant |
 | `dotenv` | `^18.0.10` | Loading environment variables from `.env` |
 
@@ -124,6 +125,7 @@ When credentials are absent, the related endpoints answer with an explicit `503 
 - **Cloudinary image uploads** — `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Password-reset email** — `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`
 - **SSLCommerz payments** — `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`
+- **Stripe Checkout payments** — `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are both required. Register `POST /api/payments/stripe/webhook` in Stripe and subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Checkout success redirects are informational only; the signed webhook verifies the session, amount and BDT currency before marking an order paid.
 - **AI assistant (Phase 8)** — `GEMINI_API_KEY` (required to enable chat), `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `AI_DAILY_MESSAGE_LIMIT` (default `30` messages per user per UTC day) and `AI_RATE_LIMIT_MAX` (default `20` chat requests per IP per rate-limit window). Without a key, `GET /api/ai/conversations` still works and `POST /api/ai/chat` returns `503 AI_NOT_CONFIGURED`.
 
 ## Deployment (Vercel)
@@ -141,7 +143,7 @@ Set these environment variables in the Vercel project's Production environment b
 | `API_PUBLIC_URL` | Deployed API origin: `https://nityobazar-server.vercel.app` |
 | `GOOGLE_CALLBACK_URL` | `https://nityobazar-client.vercel.app/api/auth/google/callback` when Google OAuth is configured |
 
-Optional integrations (`GEMINI_API_KEY`, Google OAuth, Cloudinary, SMTP, SSLCommerz) can stay unset; their endpoints keep returning explicit `503 ..._NOT_CONFIGURED` responses. After the first deployment, seed from a machine with the production `MONGODB_URI` set: `npm run seed:catalogue` (demo catalogue) and `ADMIN_NAME=... ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run seed:admin` (first administrator). Verify `GET https://nityobazar-server.vercel.app/api/health` returns `200` with `database: "connected"`. Rate limiting uses in-memory stores, so on serverless it applies per warm function instance.
+Optional integrations (`GEMINI_API_KEY`, Google OAuth, Cloudinary, SMTP, SSLCommerz, Stripe) can stay unset; their endpoints keep returning explicit `503 ..._NOT_CONFIGURED` responses. After the first deployment, seed from a machine with the production `MONGODB_URI` set: `npm run seed:catalogue` (demo catalogue) and `ADMIN_NAME=... ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run seed:admin` (first administrator). Verify `GET https://nityobazar-server.vercel.app/api/health` returns `200` with `database: "connected"`. Rate limiting uses in-memory stores, so on serverless it applies per warm function instance.
 
 ## Admin workspace API (Phase 7)
 

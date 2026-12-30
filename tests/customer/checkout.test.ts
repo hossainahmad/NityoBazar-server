@@ -11,6 +11,7 @@ import { createUserWithSession, type CookieJar } from "../helpers/auth.js";
 import { createCategory, createProduct, createStore } from "../helpers/catalogue.js";
 import {
   FakeSslCommerzGateway,
+  FakeStripeGateway,
   addToCart,
   authGet,
   authPost,
@@ -23,6 +24,11 @@ const app = createApp({ sslCommerzGateway: gateway });
 
 const configuredGateway = new FakeSslCommerzGateway(true);
 const configuredApp = createApp({ sslCommerzGateway: configuredGateway });
+const stripeGateway = new FakeStripeGateway(true);
+const stripeConfiguredApp = createApp({
+  sslCommerzGateway: gateway,
+  stripeGateway,
+});
 
 interface CheckoutFixtures {
   store1Id: string;
@@ -173,7 +179,7 @@ describe("checkout and order placement", () => {
     const preview = response.body.data.preview;
     expect(preview).toMatchObject({
       paymentMethod: "sslcommerz",
-      paymentOptions: { cod: true, sslcommerz: false },
+      paymentOptions: { cod: true, sslcommerz: false, stripe: false },
       deliveryAddress: {
         name: "Rahim Uddin",
         phone: "+8801711000000",
@@ -214,6 +220,23 @@ describe("checkout and order placement", () => {
     expect(configuredPreview.body.data.preview.paymentOptions).toEqual({
       cod: true,
       sslcommerz: true,
+      stripe: false,
+    });
+  });
+
+  it("advertises Stripe only when its Checkout and webhook credentials are configured", async () => {
+    const fixtures = await seedCheckout();
+    await addToCart(app, fixtures.jar, fixtures.productAId, 1);
+    const preview = await authPost(stripeConfiguredApp, fixtures.jar, "/api/orders", {
+      mode: "preview",
+      paymentMethod: "stripe",
+      deliveryAddress: defaultDeliveryAddress(),
+    }).expect(200);
+
+    expect(preview.body.data.preview.paymentOptions).toEqual({
+      cod: true,
+      sslcommerz: false,
+      stripe: true,
     });
   });
 
@@ -487,6 +510,23 @@ describe("checkout and order placement", () => {
     expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(5);
     const cart = await authGet(app, fixtures.jar, "/api/cart").expect(200);
     expect(cart.body.data.cart.summary.itemCount).toBe(5);
+  });
+
+  it("rejects Stripe checkout without both server credentials before reserving inventory", async () => {
+    const fixtures = await seedCheckout();
+    await addToCart(app, fixtures.jar, fixtures.productAId, 1);
+
+    const response = await authPost(
+      app,
+      fixtures.jar,
+      "/api/orders",
+      checkoutBody({ paymentMethod: "stripe" }),
+    ).expect(503);
+
+    expect(response.body.error.code).toBe("PAYMENT_NOT_CONFIGURED");
+    expect(await OrderModel.countDocuments()).toBe(0);
+    expect(await PaymentModel.countDocuments()).toBe(0);
+    expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(5);
   });
 
   it("initializes a configured SSLCommerz checkout and returns the gateway redirect URL", async () => {

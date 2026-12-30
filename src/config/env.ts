@@ -80,6 +80,10 @@ const envSchema = z
       )
       .transform((value) => value ?? true),
 
+    // --- Stripe payments (optional until credentials are supplied) ----------
+    STRIPE_SECRET_KEY: optionalString,
+    STRIPE_WEBHOOK_SECRET: optionalString,
+
     // --- Gemini shopping assistant (optional until an API key is supplied) ---
     GEMINI_API_KEY: optionalString,
     GEMINI_MODEL: z.string().trim().min(1).max(100).default("gemini-3.5-flash-lite"),

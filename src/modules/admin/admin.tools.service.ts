@@ -4,7 +4,12 @@ import { AppError } from "../../lib/app-error.js";
 import type { PaginationMeta } from "../../lib/api-response.js";
 import { escapeRegExp } from "../../lib/escape-regexp.js";
 import { CategoryModel, type Category } from "../categories/category.model.js";
-import { OrderModel, ORDER_STATUSES, type OrderStatus } from "../orders/order.model.js";
+import {
+  OrderModel,
+  ORDER_STATUSES,
+  type OrderStatus,
+  type PaymentMethod,
+} from "../orders/order.model.js";
 import { PaymentModel } from "../payments/payment.model.js";
 import { TransactionModel, type TransactionStatus } from "../payments/transaction.model.js";
 import { ProductModel } from "../products/product.model.js";
@@ -824,7 +829,7 @@ export interface AdminTransaction {
   orderNumbers: string[];
   customer: { id: string; name: string; email: string };
   amount: number;
-  method: "cod" | "sslcommerz";
+  method: PaymentMethod;
   status: TransactionStatus;
   providerStatus: string | null;
   occurredAt: Date;

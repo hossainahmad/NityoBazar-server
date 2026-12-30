@@ -8,8 +8,8 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 /**
  * One payment attempt per checkout group (all store orders of a checkout).
- * SSLCommerz redirects are never trusted on their own: only the server-side
- * validation API response (stored in sanitized `rawValidated`) marks it paid.
+ * Gateway browser redirects are never trusted on their own; server-verified
+ * provider callbacks are required before a payment is marked paid.
  */
 export interface Payment {
   _id: Types.ObjectId;
@@ -24,6 +24,8 @@ export interface Payment {
   providerRef?: string | null;
   /** SSLCommerz val_id that was validated server-side. */
   validationId?: string | null;
+  /** Stripe Checkout session id used to correlate signed webhook events. */
+  checkoutSessionId?: string | null;
   paidAt?: Date | null;
   failureReason?: string | null;
   /** Sanitized subset of the gateway validation payload (never raw secrets). */
@@ -49,6 +51,7 @@ const paymentSchema = new Schema<Payment>(
     status: { type: String, enum: [...PAYMENT_STATUSES], default: "pending", required: true },
     providerRef: { type: String, trim: true, maxlength: 120, default: null },
     validationId: { type: String, trim: true, maxlength: 120, default: null },
+    checkoutSessionId: { type: String, trim: true, maxlength: 120, default: null },
     paidAt: { type: Date, default: null },
     failureReason: { type: String, trim: true, maxlength: 300, default: null },
     rawValidated: { type: Schema.Types.Mixed, default: null },

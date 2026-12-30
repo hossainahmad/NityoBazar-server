@@ -6,6 +6,7 @@ import { sendSuccess } from "../../lib/api-response.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { getValidated, validate } from "../../middleware/validate.js";
 import type { SslCommerzGateway } from "../payments/sslcommerz.gateway.js";
+import type { StripeGateway } from "../payments/stripe.gateway.js";
 import {
   cancelCustomerOrder,
   getCustomerOrder,
@@ -26,6 +27,7 @@ import {
 
 export interface OrdersRouterDeps {
   sslCommerzGateway: SslCommerzGateway;
+  stripeGateway: StripeGateway;
   logger?: Logger;
 }
 
@@ -50,6 +52,7 @@ export function createOrdersRouter(deps: OrdersRouterDeps): Router {
         userId,
         input,
         deps.sslCommerzGateway.configured,
+        deps.stripeGateway.configured,
       );
       sendSuccess(res, result);
       return;
@@ -58,7 +61,11 @@ export function createOrdersRouter(deps: OrdersRouterDeps): Router {
     const result = await placeOrder(
       userId,
       input,
-      { sslCommerzGateway: deps.sslCommerzGateway, logger: deps.logger },
+      {
+        sslCommerzGateway: deps.sslCommerzGateway,
+        stripeGateway: deps.stripeGateway,
+        logger: deps.logger,
+      },
     );
     sendSuccess(res, result, 201);
   });

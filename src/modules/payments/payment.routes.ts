@@ -9,6 +9,7 @@ import { getValidated, validate } from "../../middleware/validate.js";
 import {
   getPaymentStatusForCustomer,
   processPaymentCallback,
+  processStripeWebhookEvent,
   retryPendingPayment,
   type PaymentCallbackOutcome,
 } from "./payment.service.js";
@@ -21,9 +22,11 @@ import {
   type RedirectOutcomeParams,
 } from "./payment.validation.js";
 import type { SslCommerzGateway } from "./sslcommerz.gateway.js";
+import type { StripeGateway } from "./stripe.gateway.js";
 
 export interface PaymentsRouterDeps {
   sslCommerzGateway: SslCommerzGateway;
+  stripeGateway: StripeGateway;
   logger?: Logger;
 }
 
@@ -77,7 +80,7 @@ function redirectToClientOutcome(
  */
 export function createPaymentsRouter(deps: PaymentsRouterDeps): Router {
   const router = Router();
-  const { sslCommerzGateway, logger } = deps;
+  const { sslCommerzGateway, stripeGateway, logger } = deps;
 
   // --- Public gateway callbacks --------------------------------------------
 
@@ -97,6 +100,18 @@ export function createPaymentsRouter(deps: PaymentsRouterDeps): Router {
     });
 
     sendSuccess(res, { received: true, paymentNumber: result.paymentNumber, status: result.status });
+  });
+
+  router.post("/stripe/webhook", async (req, res) => {
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : undefined;
+    const signature = req.get("stripe-signature");
+    if (!rawBody || !signature) {
+      throw new AppError(400, "INVALID_PAYMENT_CALLBACK", "Stripe webhook signature data is missing.");
+    }
+
+    const event = stripeGateway.verifyWebhook(rawBody, signature);
+    await processStripeWebhookEvent(event);
+    sendSuccess(res, { received: true });
   });
 
   const handleRedirect = async (req: Request, res: Response): Promise<void> => {
@@ -149,7 +164,12 @@ export function createPaymentsRouter(deps: PaymentsRouterDeps): Router {
     if (!req.user) {
       throw new AppError(401, "UNAUTHENTICATED", "Authentication is required.");
     }
-    const result = await retryPendingPayment(req.user.id, paymentNumber, sslCommerzGateway);
+    const result = await retryPendingPayment(
+      req.user.id,
+      paymentNumber,
+      sslCommerzGateway,
+      stripeGateway,
+    );
     sendSuccess(res, result);
   });
 

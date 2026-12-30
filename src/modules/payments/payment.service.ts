@@ -12,6 +12,7 @@ import type { Payment, PaymentStatus } from "./payment.model.js";
 import { PaymentModel } from "./payment.model.js";
 import { toPublicPayment, type PublicPayment } from "./payment.presenter.js";
 import type { SslCommerzGateway } from "./sslcommerz.gateway.js";
+import type { StripeGateway, StripeWebhookEvent } from "./stripe.gateway.js";
 import { recordTransaction } from "./transaction.helper.js";
 
 export type PaymentCallbackOutcome = "success" | "fail" | "cancel";
@@ -85,6 +86,38 @@ export async function initPaymentGateway(
   });
 
   return result.redirectUrl;
+}
+
+export async function initStripePaymentGateway(
+  payment: Pick<Payment, "paymentNumber" | "amount" | "checkoutSessionId">,
+  user: { email: string },
+  gateway: StripeGateway,
+): Promise<string> {
+  if (!gateway.configured) {
+    throw new AppError(503, "PAYMENT_NOT_CONFIGURED", "Stripe payments are not configured on this server.");
+  }
+
+  if (payment.checkoutSessionId) {
+    await gateway.expireCheckoutSession(payment.checkoutSessionId);
+  }
+
+  const paymentNumber = encodeURIComponent(payment.paymentNumber);
+  const result = await gateway.createCheckoutSession({
+    paymentNumber: payment.paymentNumber,
+    amount: payment.amount,
+    customerEmail: user.email,
+    successUrl: `${env.CLIENT_ORIGIN}/checkout/payment/success?payment=${paymentNumber}&session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: `${env.CLIENT_ORIGIN}/checkout/payment/cancel?payment=${paymentNumber}`,
+  });
+  const updated = await PaymentModel.updateOne(
+    { paymentNumber: payment.paymentNumber, status: "pending" },
+    { $set: { checkoutSessionId: result.sessionId } },
+  );
+  if (updated.matchedCount !== 1) {
+    throw new AppError(409, "PAYMENT_NOT_RETRYABLE", "This payment is no longer pending.");
+  }
+
+  return result.checkoutUrl;
 }
 
 async function loadOrderNumbers(
@@ -330,22 +363,82 @@ export async function processPaymentCallback(
   return { paymentNumber: payment.paymentNumber, status: finalStatus };
 }
 
+export async function processStripeWebhookEvent(
+  event: StripeWebhookEvent,
+): Promise<PaymentCallbackResult | null> {
+  const session = event.session;
+  if (!session || !session.paymentNumber) return null;
+
+  const payment = await PaymentModel.findOne({ paymentNumber: session.paymentNumber }).lean();
+  if (!payment) {
+    throw new AppError(404, "PAYMENT_NOT_FOUND", "Payment not found.");
+  }
+  if (payment.method !== "stripe") {
+    throw new AppError(400, "INVALID_PAYMENT_CALLBACK", "This payment does not use Stripe.");
+  }
+
+  // A retried or expired older Checkout session must not settle a newer attempt.
+  if (payment.checkoutSessionId !== session.id || payment.status !== "pending") {
+    return { paymentNumber: payment.paymentNumber, status: payment.status };
+  }
+
+  if (event.type === "checkout.session.expired") {
+    const status = await markPaymentFailedOrCancelled(payment, "cancel");
+    return { paymentNumber: payment.paymentNumber, status };
+  }
+  if (event.type === "checkout.session.async_payment_failed") {
+    const status = await markPaymentFailedOrCancelled(payment, "fail");
+    return { paymentNumber: payment.paymentNumber, status };
+  }
+
+  if (session.paymentStatus !== "paid") {
+    return { paymentNumber: payment.paymentNumber, status: payment.status };
+  }
+
+  if (
+    session.amountTotal !== payment.amount ||
+    session.currency?.trim().toUpperCase() !== "BDT"
+  ) {
+    throw new AppError(
+      400,
+      "PAYMENT_VALIDATION_MISMATCH",
+      "The payment details could not be verified.",
+    );
+  }
+
+  const status = await markPaymentPaid(payment, {
+    status: session.paymentStatus,
+    providerRef: session.paymentIntentId,
+    validationId: session.id,
+    raw: {
+      checkoutSessionId: session.id,
+      paymentStatus: session.paymentStatus,
+      amountTotal: session.amountTotal,
+      currency: session.currency,
+    },
+  });
+  return { paymentNumber: payment.paymentNumber, status };
+}
+
 export async function retryPendingPayment(
   userId: string,
   paymentNumber: string,
-  gateway: SslCommerzGateway,
+  sslCommerzGateway: SslCommerzGateway,
+  stripeGateway: StripeGateway,
 ): Promise<{ payment: PublicPayment; paymentUrl: string }> {
   const payment = await PaymentModel.findOne({ paymentNumber, customer: userId }).lean();
   if (!payment) {
     throw new AppError(404, "PAYMENT_NOT_FOUND", "Payment not found.");
   }
-  if (payment.method !== "sslcommerz") {
+  if (payment.method !== "sslcommerz" && payment.method !== "stripe") {
     throw new AppError(409, "PAYMENT_NOT_RETRYABLE", "Only online payments can be retried.");
   }
   if (payment.status !== "pending") {
     throw new AppError(409, "PAYMENT_NOT_RETRYABLE", "This payment is no longer pending.");
   }
-  if (!gateway.configured) {
+  const gatewayConfigured =
+    payment.method === "sslcommerz" ? sslCommerzGateway.configured : stripeGateway.configured;
+  if (!gatewayConfigured) {
     throw new AppError(
       503,
       "PAYMENT_NOT_CONFIGURED",
@@ -369,9 +462,13 @@ export async function retryPendingPayment(
 
   let paymentUrl: string;
   try {
-    paymentUrl = await initPaymentGateway(payment, orders, user, gateway);
+    paymentUrl =
+      payment.method === "sslcommerz"
+        ? await initPaymentGateway(payment, orders, user, sslCommerzGateway)
+        : await initStripePaymentGateway(payment, user, stripeGateway);
   } catch (error) {
     if (error instanceof AppError && error.code === "ORDER_NOT_AVAILABLE") throw error;
+    if (error instanceof AppError && error.code === "PAYMENT_NOT_RETRYABLE") throw error;
     throw new AppError(502, "PAYMENT_INIT_FAILED", "Could not start the payment. Please try again.");
   }
 

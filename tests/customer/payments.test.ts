@@ -13,6 +13,7 @@ import { createUserWithSession, type CookieJar } from "../helpers/auth.js";
 import { createCategory, createProduct, createStore } from "../helpers/catalogue.js";
 import {
   FakeSslCommerzGateway,
+  FakeStripeGateway,
   addToCart,
   authGet,
   authPost,
@@ -22,7 +23,8 @@ import {
 import { clearTestDatabase, connectTestDatabase, disconnectTestDatabase } from "../helpers/database.js";
 
 const gateway = new FakeSslCommerzGateway(true);
-const app = createApp({ sslCommerzGateway: gateway });
+const stripeGateway = new FakeStripeGateway(true);
+const app = createApp({ sslCommerzGateway: gateway, stripeGateway });
 const unconfiguredGateway = new FakeSslCommerzGateway(false);
 const unconfiguredApp = createApp({ sslCommerzGateway: unconfiguredGateway });
 
@@ -110,6 +112,11 @@ describe("online payments", () => {
     gateway.initError = null;
     gateway.validateError = null;
     gateway.redirectUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/redirect/session-test";
+    stripeGateway.checkoutCalls.length = 0;
+    stripeGateway.expiredSessionIds.length = 0;
+    stripeGateway.webhookCalls.length = 0;
+    stripeGateway.webhookEvent = null;
+    stripeGateway.checkoutUrl = "https://checkout.stripe.com/c/pay/cs_test_checkout";
     unconfiguredGateway.initCalls.length = 0;
     unconfiguredGateway.initError = null;
   });
@@ -261,6 +268,170 @@ describe("online payments", () => {
       expect((await PaymentModel.findOne({ paymentNumber }))?.status).toBe("pending");
       expect((await OrderModel.findOne({}))?.status).toBe("pending");
       expect((await ProductModel.findById(fixtures.productId))?.stock).toBe(18);
+    });
+  });
+
+  describe("Stripe Checkout and webhooks", () => {
+    it("creates a Checkout session and settles only from its verified webhook", async () => {
+      const fixtures = await seedPayments();
+      await addToCart(app, fixtures.jar, fixtures.productId, 2);
+
+      const placed = await authPost(app, fixtures.jar, "/api/orders", {
+        paymentMethod: "stripe",
+        deliveryAddress: defaultDeliveryAddress(),
+      }).expect(201);
+      const paymentNumber = placed.body.data.payment.paymentNumber as string;
+      const payment = await PaymentModel.findOne({ paymentNumber }).lean();
+
+      expect(placed.body.data.payment).toMatchObject({
+        method: "stripe",
+        provider: "stripe",
+        amount: 22000,
+        status: "pending",
+      });
+      expect(placed.body.data.paymentUrl).toBe(stripeGateway.checkoutUrl);
+      expect(payment?.checkoutSessionId).toBe("cs_test_1");
+      expect(stripeGateway.checkoutCalls[0]).toMatchObject({
+        paymentNumber,
+        amount: 22000,
+        customerEmail: "payments@example.com",
+        successUrl: `http://localhost:3000/checkout/payment/success?payment=${paymentNumber}&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `http://localhost:3000/checkout/payment/cancel?payment=${paymentNumber}`,
+      });
+
+      stripeGateway.webhookEvent = {
+        type: "checkout.session.completed",
+        session: {
+          id: "cs_test_1",
+          paymentNumber,
+          paymentStatus: "paid",
+          amountTotal: 22000,
+          currency: "bdt",
+          paymentIntentId: "pi_test_1",
+        },
+      };
+      const webhookResponse = await request(app)
+        .post("/api/payments/stripe/webhook")
+        .set("Content-Type", "application/json")
+        .set("stripe-signature", "stripe-signature-test")
+        .send("{}");
+      expect(webhookResponse.body).toEqual({
+        success: true,
+        data: { received: true },
+      });
+
+      const settled = await PaymentModel.findOne({ paymentNumber }).lean();
+      expect(settled).toMatchObject({
+        status: "paid",
+        providerRef: "pi_test_1",
+        validationId: "cs_test_1",
+      });
+      expect(await OrderModel.findOne({ checkoutGroup: payment?.checkoutGroup }).then((order) => order?.paymentStatus))
+        .toBe("paid");
+      expect(await TransactionModel.countDocuments({ transactionId: `${paymentNumber}-SUCCESS` })).toBe(1);
+      expect(stripeGateway.webhookCalls).toEqual([
+        { payload: "{}", signature: "stripe-signature-test" },
+      ]);
+
+      // Replayed signed events are idempotent.
+      await request(app)
+        .post("/api/payments/stripe/webhook")
+        .set("Content-Type", "application/json")
+        .set("stripe-signature", "stripe-signature-test")
+        .send("{}")
+        .expect(200);
+      expect(await TransactionModel.countDocuments({ transactionId: `${paymentNumber}-SUCCESS` })).toBe(1);
+    });
+
+    it("rejects bad signatures and amount mismatches without settling the payment", async () => {
+      const fixtures = await seedPayments();
+      await addToCart(app, fixtures.jar, fixtures.productId, 2);
+      const placed = await authPost(app, fixtures.jar, "/api/orders", {
+        paymentMethod: "stripe",
+        deliveryAddress: defaultDeliveryAddress(),
+      }).expect(201);
+      const paymentNumber = placed.body.data.payment.paymentNumber as string;
+
+      stripeGateway.webhookEvent = {
+        type: "checkout.session.completed",
+        session: {
+          id: "cs_test_1",
+          paymentNumber,
+          paymentStatus: "paid",
+          amountTotal: 21999,
+          currency: "bdt",
+          paymentIntentId: "pi_test_bad",
+        },
+      };
+      await request(app)
+        .post("/api/payments/stripe/webhook")
+        .set("Content-Type", "application/json")
+        .set("stripe-signature", "invalid")
+        .send("{}")
+        .expect(400);
+      const mismatch = await request(app)
+        .post("/api/payments/stripe/webhook")
+        .set("Content-Type", "application/json")
+        .set("stripe-signature", "stripe-signature-test")
+        .send("{}")
+        .expect(400);
+
+      expect(mismatch.body.error.code).toBe("PAYMENT_VALIDATION_MISMATCH");
+      expect((await PaymentModel.findOne({ paymentNumber }))?.status).toBe("pending");
+      expect((await OrderModel.findOne({}))?.paymentStatus).toBe("unpaid");
+      expect(await TransactionModel.countDocuments({ status: "success" })).toBe(0);
+    });
+
+    it("expires the previous Checkout session before retrying a pending payment", async () => {
+      const fixtures = await seedPayments();
+      await addToCart(app, fixtures.jar, fixtures.productId, 2);
+      const placed = await authPost(app, fixtures.jar, "/api/orders", {
+        paymentMethod: "stripe",
+        deliveryAddress: defaultDeliveryAddress(),
+      }).expect(201);
+      const paymentNumber = placed.body.data.payment.paymentNumber as string;
+
+      await authPost(app, fixtures.jar, "/api/payments/init", { paymentNumber }).expect(200);
+      expect(stripeGateway.expiredSessionIds).toEqual(["cs_test_1"]);
+      expect((await PaymentModel.findOne({ paymentNumber }))?.checkoutSessionId).toBe("cs_test_2");
+
+      stripeGateway.webhookEvent = {
+        type: "checkout.session.completed",
+        session: {
+          id: "cs_test_1",
+          paymentNumber,
+          paymentStatus: "paid",
+          amountTotal: 22000,
+          currency: "bdt",
+          paymentIntentId: "pi_old",
+        },
+      };
+      await request(app)
+        .post("/api/payments/stripe/webhook")
+        .set("Content-Type", "application/json")
+        .set("stripe-signature", "stripe-signature-test")
+        .send("{}")
+        .expect(200);
+      expect((await PaymentModel.findOne({ paymentNumber }))?.status).toBe("pending");
+
+      stripeGateway.webhookEvent = {
+        type: "checkout.session.completed",
+        session: {
+          id: "cs_test_2",
+          paymentNumber,
+          paymentStatus: "paid",
+          amountTotal: 22000,
+          currency: "bdt",
+          paymentIntentId: "pi_test_2",
+        },
+      };
+      await request(app)
+        .post("/api/payments/stripe/webhook")
+        .set("Content-Type", "application/json")
+        .set("stripe-signature", "stripe-signature-test")
+        .send("{}")
+        .expect(200);
+      expect((await PaymentModel.findOne({ paymentNumber }))?.status).toBe("paid");
     });
   });
 

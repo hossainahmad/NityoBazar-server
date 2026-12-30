@@ -472,7 +472,7 @@ describe("Mongoose models", () => {
 
     it("rejects invalid payment enums and amounts", async () => {
       const error = await validationErrorOf(
-        new PaymentModel(paymentInput({ method: "stripe", status: "completed", amount: -5 })).validate(),
+        new PaymentModel(paymentInput({ method: "wallet", status: "completed", amount: -5 })).validate(),
       );
       expect(Object.keys(error.errors)).toEqual(expect.arrayContaining(["method", "status", "amount"]));
 

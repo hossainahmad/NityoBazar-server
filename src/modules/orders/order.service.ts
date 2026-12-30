@@ -21,9 +21,11 @@ import {
 } from "../payments/payment.presenter.js";
 import {
   initPaymentGateway,
+  initStripePaymentGateway,
   restoreCartSnapshot,
 } from "../payments/payment.service.js";
 import type { SslCommerzGateway } from "../payments/sslcommerz.gateway.js";
+import type { StripeGateway } from "../payments/stripe.gateway.js";
 import { recordTransaction } from "../payments/transaction.helper.js";
 import { ProductModel } from "../products/product.model.js";
 import { UserModel } from "../users/user.model.js";
@@ -47,6 +49,7 @@ export interface CheckoutPreview {
   paymentOptions: {
     cod: true;
     sslcommerz: boolean;
+    stripe: boolean;
   };
 }
 
@@ -88,6 +91,7 @@ export interface CustomerOrderOverview {
 
 export interface OrderServiceDeps {
   sslCommerzGateway: SslCommerzGateway;
+  stripeGateway: StripeGateway;
   logger?: Logger;
 }
 
@@ -159,7 +163,8 @@ async function buildCheckoutSnapshot(
 export async function previewCheckout(
   userId: string,
   input: Pick<CheckoutInput, "deliveryAddress" | "paymentMethod">,
-  gatewayConfigured: boolean,
+  sslCommerzConfigured: boolean,
+  stripeConfigured: boolean,
 ): Promise<{ preview: CheckoutPreview }> {
   const { resolved } = await buildCheckoutSnapshot(userId);
   return {
@@ -170,7 +175,8 @@ export async function previewCheckout(
       paymentMethod: input.paymentMethod,
       paymentOptions: {
         cod: true,
-        sslcommerz: gatewayConfigured,
+        sslcommerz: sslCommerzConfigured,
+        stripe: stripeConfigured,
       },
     },
   };
@@ -276,9 +282,15 @@ export async function placeOrder(
   input: Pick<CheckoutInput, "deliveryAddress" | "paymentMethod">,
   deps: OrderServiceDeps,
 ): Promise<PlaceOrderResult> {
-  const { sslCommerzGateway, logger } = deps;
+  const { sslCommerzGateway, stripeGateway, logger } = deps;
 
-  if (input.paymentMethod === "sslcommerz" && !sslCommerzGateway.configured) {
+  const gatewayConfigured =
+    input.paymentMethod === "sslcommerz"
+      ? sslCommerzGateway.configured
+      : input.paymentMethod === "stripe"
+        ? stripeGateway.configured
+        : true;
+  if (!gatewayConfigured) {
     throw new AppError(
       503,
       "PAYMENT_NOT_CONFIGURED",
@@ -390,7 +402,7 @@ export async function placeOrder(
         checkoutGroup,
         customer: customerId,
         method: input.paymentMethod,
-        provider: input.paymentMethod === "cod" ? "cod" : "sslcommerz",
+        provider: input.paymentMethod,
         amount: snapshot.resolved.summary.total,
         status: "pending",
       });
@@ -443,12 +455,15 @@ export async function placeOrder(
 
   let paymentUrl: string;
   try {
-    paymentUrl = await initPaymentGateway(
-      created.payment.toObject(),
-      created.orders.map((order) => order.toObject()),
-      user,
-      sslCommerzGateway,
-    );
+    paymentUrl =
+      input.paymentMethod === "sslcommerz"
+        ? await initPaymentGateway(
+            created.payment.toObject(),
+            created.orders.map((order) => order.toObject()),
+            user,
+            sslCommerzGateway,
+          )
+        : await initStripePaymentGateway(created.payment.toObject(), user, stripeGateway);
   } catch (error) {
     logger?.warn(
       {
