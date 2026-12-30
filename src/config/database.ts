@@ -27,10 +27,13 @@ function registerConnectionListeners(): void {
   });
 }
 
+let connectionPromise: Promise<typeof mongoose> | null = null;
+
 /**
- * Connects Mongoose to MongoDB. Called once at boot (and by tests against an
- * in-memory server). Throws if the server cannot be reached within the timeout
- * so the process fails fast instead of serving requests without a database.
+ * Connects Mongoose to MongoDB. Called once at boot, by tests against an
+ * in-memory server, and lazily on request in serverless deployments. Throws if
+ * the server cannot be reached within the timeout so callers fail explicitly
+ * instead of serving requests without a database.
  */
 export async function connectDatabase(uri: string): Promise<typeof mongoose> {
   // Defence in depth against NoSQL operator injection in query filters.
@@ -42,13 +45,25 @@ export async function connectDatabase(uri: string): Promise<typeof mongoose> {
     return mongoose;
   }
 
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 10_000,
-    maxPoolSize: 10,
-  });
+  // Serverless platforms can invoke multiple requests concurrently on a cold
+  // instance. Share one in-flight connection attempt instead of opening
+  // multiple pools; clear it once settled so a later reconnect still works.
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(uri, {
+        serverSelectionTimeoutMS: 10_000,
+        maxPoolSize: 10,
+      })
+      .then((instance) => {
+        logger.info({ database: instance.connection.name }, "MongoDB connected");
+        return instance;
+      })
+      .finally(() => {
+        connectionPromise = null;
+      });
+  }
 
-  logger.info({ database: mongoose.connection.name }, "MongoDB connected");
-  return mongoose;
+  return connectionPromise;
 }
 
 /** Closes the default connection; safe to call when already disconnected. */

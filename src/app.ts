@@ -4,8 +4,10 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
 
+import { connectDatabase } from "./config/database.js";
 import { allowedOrigins, env } from "./config/env.js";
 import { createRequestLogger, logger as defaultLogger } from "./config/logger.js";
+import { AppError } from "./lib/app-error.js";
 import { createSmtpEmailSender, type EmailSender } from "./lib/email-sender.js";
 import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { createRateLimiters, type RateLimitOptions } from "./middleware/rate-limit.js";
@@ -37,6 +39,12 @@ export interface AppOptions {
   sslCommerzGateway?: SslCommerzGateway;
   aiChatClient?: AiChatClient;
   aiDailyMessageLimit?: number;
+  /**
+   * Connect to MongoDB lazily on the first request instead of waiting for the
+   * process entrypoint to connect at boot. Used by serverless deployments
+   * (Vercel), where the framework imports the default `app` export directly.
+   */
+  connectDatabaseOnRequest?: boolean;
 }
 
 /**
@@ -127,6 +135,27 @@ export function createApp(options: AppOptions = {}): Express {
     app.use("/api", limiters.global);
   }
 
+  if (options.connectDatabaseOnRequest) {
+    app.use("/api", async (_req, _res, next) => {
+      try {
+        await connectDatabase(env.MONGODB_URI);
+        next();
+      } catch (error) {
+        log.error(
+          { err: error instanceof Error ? error.message : "Unknown MongoDB error" },
+          "MongoDB connection failed while handling request",
+        );
+        next(
+          new AppError(
+            503,
+            "SERVICE_UNAVAILABLE",
+            "The service is temporarily unavailable. Please try again shortly.",
+          ),
+        );
+      }
+    });
+  }
+
   app.use("/api/health", healthRouter);
   app.use(
     "/api/auth",
@@ -172,5 +201,11 @@ export function createApp(options: AppOptions = {}): Express {
   return app;
 }
 
-/** Singleton used by the server entrypoint and tests that need default wiring. */
-export const app = createApp();
+/**
+ * Default app used by serverless platforms (Vercel detects this default export
+ * and runs it as a single function, so connections are established lazily).
+ * The long-running Node entrypoint in `server.ts` connects at boot instead.
+ */
+export const app = createApp({ connectDatabaseOnRequest: true });
+
+export default app;

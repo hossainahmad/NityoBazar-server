@@ -125,6 +125,23 @@ When credentials are absent, the related endpoints answer with an explicit `503 
 - **SSLCommerz payments** — `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`
 - **AI assistant (Phase 8)** — `GEMINI_API_KEY` (required to enable chat), `GEMINI_MODEL` (default `gemini-2.5-flash`), `AI_DAILY_MESSAGE_LIMIT` (default `30` messages per user per UTC day) and `AI_RATE_LIMIT_MAX` (default `20` chat requests per IP per rate-limit window). Without a key, `GET /api/ai/conversations` still works and `POST /api/ai/chat` returns `503 AI_NOT_CONFIGURED`.
 
+## Deployment (Vercel)
+
+The API deploys as a single Vercel Function with zero configuration: Vercel detects the default Express export in `src/app.ts` and routes every path to it. On serverless instances the default app connects to MongoDB lazily on the first request, shares one in-flight Mongoose connection across concurrent cold-start requests, and returns an explicit `503 SERVICE_UNAVAILABLE` envelope if the connection fails. The long-running Node entry (`src/server.ts`, used by `npm run dev` and `npm run start`) is unchanged.
+
+Set these environment variables in the Vercel project's Production environment before deploying:
+
+| Variable | Value |
+| --- | --- |
+| `MONGODB_URI` | Production MongoDB connection string; MongoDB Atlas network access must allow Vercel requests |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Two different random secrets of at least 32 characters each |
+| `NODE_ENV` | `production` |
+| `CLIENT_ORIGIN` | Deployed client origin, e.g. `https://<client>.vercel.app` |
+| `API_PUBLIC_URL` | Deployed API origin, e.g. `https://<server>.vercel.app` |
+| `GOOGLE_CALLBACK_URL` | `https://<client>.vercel.app/api/auth/google/callback` when Google OAuth is configured |
+
+Optional integrations (`GEMINI_API_KEY`, Google OAuth, Cloudinary, SMTP, SSLCommerz) can stay unset; their endpoints keep returning explicit `503 ..._NOT_CONFIGURED` responses. After the first deployment, seed from a machine with the production `MONGODB_URI` set: `npm run seed:catalogue` (demo catalogue) and `ADMIN_NAME=... ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run seed:admin` (first administrator). Verify `GET https://<server>.vercel.app/api/health` returns `200` with `database: "connected"`. Rate limiting uses in-memory stores, so on serverless it applies per warm function instance.
+
 ## Admin workspace API (Phase 7)
 
 All routes below require an authenticated administrator (`requireAuth` + `requireRole("admin")`); customers and managers receive `403 FORBIDDEN`.
