@@ -4,7 +4,8 @@ REST API for **NityoBazar**, a multi-store grocery marketplace for Bangladesh. B
 
 - **Repository:** https://github.com/hossainahmad/NityoBazar-server
 - **Companion client:** https://github.com/hossainahmad/NityoBazar-client
-- **Live URL:** _Not deployed yet — add the production API URL here after deployment._
+- **Live API:** https://nityobazar-server.vercel.app
+- **Live client:** https://nityobazar-client.vercel.app
 - **Local URL:** http://localhost:4000 (health check: `/api/health`)
 
 ## Purpose
@@ -136,11 +137,11 @@ Set these environment variables in the Vercel project's Production environment b
 | `MONGODB_URI` | Production MongoDB connection string; MongoDB Atlas network access must allow Vercel requests |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Two different random secrets of at least 32 characters each |
 | `NODE_ENV` | `production` |
-| `CLIENT_ORIGIN` | Deployed client origin, e.g. `https://<client>.vercel.app` |
-| `API_PUBLIC_URL` | Deployed API origin, e.g. `https://<server>.vercel.app` |
-| `GOOGLE_CALLBACK_URL` | `https://<client>.vercel.app/api/auth/google/callback` when Google OAuth is configured |
+| `CLIENT_ORIGIN` | Deployed client origin: `https://nityobazar-client.vercel.app` |
+| `API_PUBLIC_URL` | Deployed API origin: `https://nityobazar-server.vercel.app` |
+| `GOOGLE_CALLBACK_URL` | `https://nityobazar-client.vercel.app/api/auth/google/callback` when Google OAuth is configured |
 
-Optional integrations (`GEMINI_API_KEY`, Google OAuth, Cloudinary, SMTP, SSLCommerz) can stay unset; their endpoints keep returning explicit `503 ..._NOT_CONFIGURED` responses. After the first deployment, seed from a machine with the production `MONGODB_URI` set: `npm run seed:catalogue` (demo catalogue) and `ADMIN_NAME=... ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run seed:admin` (first administrator). Verify `GET https://<server>.vercel.app/api/health` returns `200` with `database: "connected"`. Rate limiting uses in-memory stores, so on serverless it applies per warm function instance.
+Optional integrations (`GEMINI_API_KEY`, Google OAuth, Cloudinary, SMTP, SSLCommerz) can stay unset; their endpoints keep returning explicit `503 ..._NOT_CONFIGURED` responses. After the first deployment, seed from a machine with the production `MONGODB_URI` set: `npm run seed:catalogue` (demo catalogue) and `ADMIN_NAME=... ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run seed:admin` (first administrator). Verify `GET https://nityobazar-server.vercel.app/api/health` returns `200` with `database: "connected"`. Rate limiting uses in-memory stores, so on serverless it applies per warm function instance.
 
 ## Admin workspace API (Phase 7)
 
