@@ -44,7 +44,7 @@ export interface GeminiConfig {
   transport?: GeminiTransport;
 }
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const GEMINI_TIMEOUT_MS = 15_000;
 
 function isTimeoutOrAbort(error: unknown): boolean {

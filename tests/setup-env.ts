@@ -46,7 +46,7 @@ process.env.SSLCOMMERZ_STORE_PASSWORD = "";
 process.env.SSLCOMMERZ_IS_SANDBOX = "true";
 
 process.env.GEMINI_API_KEY = "";
-process.env.GEMINI_MODEL = "gemini-2.5-flash";
+process.env.GEMINI_MODEL = "gemini-3.5-flash-lite";
 process.env.AI_DAILY_MESSAGE_LIMIT = "30";
 
 process.env.DELIVERY_FEE_POISHA = "6000";

@@ -123,7 +123,7 @@ When credentials are absent, the related endpoints answer with an explicit `503 
 - **Cloudinary image uploads** — `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Password-reset email** — `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`
 - **SSLCommerz payments** — `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`
-- **AI assistant (Phase 8)** — `GEMINI_API_KEY` (required to enable chat), `GEMINI_MODEL` (default `gemini-2.5-flash`), `AI_DAILY_MESSAGE_LIMIT` (default `30` messages per user per UTC day) and `AI_RATE_LIMIT_MAX` (default `20` chat requests per IP per rate-limit window). Without a key, `GET /api/ai/conversations` still works and `POST /api/ai/chat` returns `503 AI_NOT_CONFIGURED`.
+- **AI assistant (Phase 8)** — `GEMINI_API_KEY` (required to enable chat), `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `AI_DAILY_MESSAGE_LIMIT` (default `30` messages per user per UTC day) and `AI_RATE_LIMIT_MAX` (default `20` chat requests per IP per rate-limit window). Without a key, `GET /api/ai/conversations` still works and `POST /api/ai/chat` returns `503 AI_NOT_CONFIGURED`.
 
 ## Deployment (Vercel)
 

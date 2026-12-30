@@ -82,7 +82,7 @@ const envSchema = z
 
     // --- Gemini shopping assistant (optional until an API key is supplied) ---
     GEMINI_API_KEY: optionalString,
-    GEMINI_MODEL: z.string().trim().min(1).max(100).default("gemini-2.5-flash"),
+    GEMINI_MODEL: z.string().trim().min(1).max(100).default("gemini-3.5-flash-lite"),
     AI_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).max(1000).default(30),
 
     // --- Marketplace pricing defaults (integer poisha; mirrored on the client) -

@@ -44,7 +44,7 @@ describe("environment validation", () => {
       AUTH_RATE_LIMIT_MAX: 30,
       UPLOAD_RATE_LIMIT_MAX: 40,
       AI_RATE_LIMIT_MAX: 20,
-      GEMINI_MODEL: "gemini-2.5-flash",
+      GEMINI_MODEL: "gemini-3.5-flash-lite",
       AI_DAILY_MESSAGE_LIMIT: 30,
     });
     expect(parsed.COOKIE_SECURE).toBeUndefined();
