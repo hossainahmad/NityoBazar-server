@@ -2,7 +2,26 @@
 
 REST API for **NityoBazar**, a multi-store grocery marketplace for Bangladesh. Built with Express 5, TypeScript, Mongoose (MongoDB) and Zod, with cookie-based JWT authentication, role-based access control (customer, store manager, admin), catalogue and inventory management, cart/checkout/order flows, and payment/upload/email/OAuth integrations that fail explicitly when not configured.
 
-The companion web client lives in its own repository (`NityoBazar-client`). This API serves the browser through the client's `/api/*` proxy so authentication cookies stay first-party.
+- **Repository:** https://github.com/hossainahmad/NityoBazar-server
+- **Companion client:** https://github.com/hossainahmad/NityoBazar-client
+- **Live URL:** _Not deployed yet — add the production API URL here after deployment._
+- **Local URL:** http://localhost:4000 (health check: `/api/health`)
+
+## Purpose
+
+NityoBazar connects neighbourhood grocery stores with customers in one marketplace. This repository provides the API and data layer behind the web client: secure accounts and sessions, the public catalogue, customer carts and orders, payment integration boundaries, store-manager inventory/order tools and admin approval workflows. The browser reaches this API through the client's same-origin `/api/*` proxy so authentication cookies stay first-party.
+
+## Key features
+
+- **Authentication and security:** cookie-based JWT access + refresh tokens with rotation, bcrypt password hashing, Google OAuth sign-in boundary, RBAC for customers/managers/admins, origin checks, rate limiting, Helmet headers, Zod request validation and centralized error handling.
+- **Public catalogue:** categories, stores and products APIs with search, filtering, sorting and pagination; deterministic demo catalogue seeding.
+- **Customer shopping flow:** profile management, cart operations, checkout, order creation/history/details, payment initiation and callback handling.
+- **Store manager workspace:** assigned store profile, product creation/editing, inventory updates and order lifecycle management scoped to the manager's store.
+- **Admin tools:** manager listing/search and approval/rejection workflows, plus a role- and folder-restricted Cloudinary image upload endpoint.
+- **Seeding and bootstrap:** idempotent admin seed and demo catalogue seed services with CLI entry points.
+- **Explicit integration boundaries:** Google OAuth, Cloudinary uploads, password-reset email (SMTP), SSLCommerz payments and Gemini AI return clear `503 ..._NOT_CONFIGURED` responses when credentials are absent instead of faking behaviour.
+- **Observability and config:** fail-fast validated environment configuration, structured Pino logging, MongoDB connection lifecycle and health/readiness endpoint.
+- **Testing:** Vitest + Supertest integration suite against a disposable in-memory MongoDB replica set, seed CLI tests, and a compiled-server E2E launcher.
 
 ## Tech stack
 
@@ -11,6 +30,50 @@ The companion web client lives in its own repository (`NityoBazar-client`). This
 - MongoDB / Mongoose (Atlas in production, `mongodb-memory-server` in tests and E2E)
 - Zod validation, JWT access + refresh cookies, bcrypt password hashing
 - Vitest + Supertest for integration tests, ESLint for linting
+
+## npm packages used
+
+### Runtime dependencies
+
+| Package | Version | Purpose |
+| --- | --- | --- |
+| `express` | `^5.3.0` | HTTP server and routing |
+| `mongoose` | `^9.13.6` | MongoDB schemas, models and queries |
+| `zod` | `^4.6.7` | Environment and request validation |
+| `jsonwebtoken` | `^9.0.3` | Access and refresh token signing/verification |
+| `bcryptjs` | `^3.0.3` | Password hashing |
+| `cookie-parser` | `^1.4.7` | Cookie parsing for auth/session cookies |
+| `cors` | `^2.8.6` | Cross-origin request policy |
+| `helmet` | `^9.0.0` | HTTP security headers |
+| `express-rate-limit` | `^8.7.6` | API, auth and upload rate limiting |
+| `pino` | `^10.4.0` | Structured application logging |
+| `pino-http` | `^11.0.0` | HTTP request logging middleware |
+| `google-auth-library` | `^11.4.1` | Google OAuth token verification |
+| `cloudinary` | `^2.12.1` | Product/store/profile image hosting integration |
+| `nodemailer` | `^11.4.1` | Password-reset email delivery |
+| `multer` | `^2.5.0` | Multipart image upload handling |
+| `dotenv` | `^18.0.10` | Loading environment variables from `.env` |
+
+### Development dependencies
+
+| Package | Version | Purpose |
+| --- | --- | --- |
+| `typescript` | `~5.9.3` | Type checking and compilation |
+| `tsx` | `^4.23.16` | TypeScript dev runner for scripts and watch mode |
+| `eslint` | `^10.17.0` | Linting |
+| `@eslint/js` | `^10.0.1` | ESLint recommended JavaScript config |
+| `typescript-eslint` | `^8.77.0` | TypeScript ESLint integration |
+| `vitest` | `^5.1.2` | Test runner |
+| `supertest` | `^7.3.2` | HTTP integration testing |
+| `@types/supertest` | `^7.2.1` | Supertest type definitions |
+| `mongodb-memory-server` | `^12.1.0` | Disposable in-memory MongoDB for tests and E2E |
+| `@types/node` | `^24.19.5` | Node.js type definitions |
+| `@types/express` | `^5.0.6` | Express type definitions |
+| `@types/multer` | `^2.3.0` | Multer type definitions |
+| `@types/nodemailer` | `^8.0.2` | Nodemailer type definitions |
+| `@types/cookie-parser` | `^1.4.10` | Cookie parser type definitions |
+| `@types/cors` | `^2.8.19` | CORS type definitions |
+| `@types/jsonwebtoken` | `^9.0.10` | JSON Web Token type definitions |
 
 ## Requirements
 
