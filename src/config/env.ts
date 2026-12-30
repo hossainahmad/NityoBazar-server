@@ -80,6 +80,11 @@ const envSchema = z
       )
       .transform((value) => value ?? true),
 
+    // --- Gemini shopping assistant (optional until an API key is supplied) ---
+    GEMINI_API_KEY: optionalString,
+    GEMINI_MODEL: z.string().trim().min(1).max(100).default("gemini-2.5-flash"),
+    AI_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).max(1000).default(30),
+
     // --- Marketplace pricing defaults (integer poisha; mirrored on the client) -
     DELIVERY_FEE_POISHA: z.coerce.number().int().min(0).default(6000),
     FREE_DELIVERY_THRESHOLD_POISHA: z.coerce.number().int().min(0).default(150000),
@@ -89,6 +94,7 @@ const envSchema = z
     RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(30),
     UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(40),
+    AI_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(20),
   })
   .superRefine((value, ctx) => {
     if (value.JWT_ACCESS_SECRET === value.JWT_REFRESH_SECRET) {

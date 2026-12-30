@@ -11,6 +11,8 @@ import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.
 import { createRateLimiters, type RateLimitOptions } from "./middleware/rate-limit.js";
 import { verifyRequestOrigin } from "./middleware/verify-origin.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
+import { createAiRouter } from "./modules/ai/ai.routes.js";
+import { createGeminiChatClient, type AiChatClient } from "./modules/ai/ai.gemini.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createGoogleOAuthClient, type GoogleOAuthClient } from "./modules/auth/google-oauth.js";
 import { createCartRouter } from "./modules/carts/cart.routes.js";
@@ -33,6 +35,8 @@ export interface AppOptions {
   imageStorage?: ImageStorage;
   emailSender?: EmailSender;
   sslCommerzGateway?: SslCommerzGateway;
+  aiChatClient?: AiChatClient;
+  aiDailyMessageLimit?: number;
 }
 
 /**
@@ -73,6 +77,13 @@ export function createApp(options: AppOptions = {}): Express {
       storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
       sandbox: env.SSLCOMMERZ_IS_SANDBOX,
     });
+  const aiChatClient =
+    options.aiChatClient ??
+    createGeminiChatClient({
+      apiKey: env.GEMINI_API_KEY,
+      model: env.GEMINI_MODEL,
+    });
+  const aiDailyMessageLimit = options.aiDailyMessageLimit ?? env.AI_DAILY_MESSAGE_LIMIT;
   const limiters = createRateLimiters(options.rateLimits);
 
   const app = express();
@@ -144,6 +155,16 @@ export function createApp(options: AppOptions = {}): Express {
 
   // Store manager features (Phase 6): own store, products, inventory and orders.
   app.use("/api/manager", createManagerRouter());
+
+  // Shopping assistant (Phase 8): grounded Gemini chat and conversation history.
+  app.use(
+    "/api/ai",
+    createAiRouter({
+      chatClient: aiChatClient,
+      dailyMessageLimit: aiDailyMessageLimit,
+      chatLimiter: limiters.ai,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(log));

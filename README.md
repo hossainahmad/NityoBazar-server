@@ -1,6 +1,6 @@
 # NityoBazar Server
 
-REST API for **NityoBazar**, a multi-store grocery marketplace for Bangladesh. Built with Express 5, TypeScript, Mongoose (MongoDB) and Zod, with cookie-based JWT authentication, role-based access control (customer, store manager, admin), catalogue and inventory management, cart/checkout/order flows, and payment/upload/email/OAuth integrations that fail explicitly when not configured.
+REST API for **NityoBazar**, a multi-store grocery marketplace for Bangladesh. Built with Express 5, TypeScript, Mongoose (MongoDB) and Zod, with cookie-based JWT authentication, role-based access control (customer, store manager, admin), catalogue and inventory management, cart/checkout/order flows, full administrator tooling, a catalogue-grounded Gemini shopping assistant, and payment/upload/email/OAuth integrations that fail explicitly when not configured.
 
 - **Repository:** https://github.com/hossainahmad/NityoBazar-server
 - **Companion client:** https://github.com/hossainahmad/NityoBazar-client
@@ -9,7 +9,7 @@ REST API for **NityoBazar**, a multi-store grocery marketplace for Bangladesh. B
 
 ## Purpose
 
-NityoBazar connects neighbourhood grocery stores with customers in one marketplace. This repository provides the API and data layer behind the web client: secure accounts and sessions, the public catalogue, customer carts and orders, payment integration boundaries, store-manager inventory/order tools and admin approval workflows. The browser reaches this API through the client's same-origin `/api/*` proxy so authentication cookies stay first-party.
+NityoBazar connects neighbourhood grocery stores with customers in one marketplace. This repository provides the API and data layer behind the web client: secure accounts and sessions, the public catalogue, customer carts and orders, payment integration boundaries, store-manager inventory/order tools, administrator overview/analytics, store/category management, a transaction ledger and manager approval workflows, plus a shopping assistant grounded in the live catalogue. The browser reaches this API through the client's same-origin `/api/*` proxy so authentication cookies stay first-party.
 
 ## Key features
 
@@ -17,7 +17,8 @@ NityoBazar connects neighbourhood grocery stores with customers in one marketpla
 - **Public catalogue:** categories, stores and products APIs with search, filtering, sorting and pagination; deterministic demo catalogue seeding.
 - **Customer shopping flow:** profile management, cart operations, checkout, order creation/history/details, payment initiation and callback handling.
 - **Store manager workspace:** assigned store profile, product creation/editing, inventory updates and order lifecycle management scoped to the manager's store.
-- **Admin tools:** admin-only manager listing/search, approval/activation and deactivation of manager accounts, plus a role- and folder-restricted Cloudinary image upload endpoint.
+- **Admin tools:** admin-only platform overview and 7–90 day analytics, manager listing/search and approval/activation/deactivation, store CRUD with active-manager assignment, category CRUD, a searchable/filterable transaction ledger and a role- and folder-restricted Cloudinary image upload endpoint. Deletes are dependency-safe: stores with products/orders and categories with products return `409` conflicts instead of orphaning data.
+- **Shopping assistant:** authenticated `POST /api/ai/chat` and `GET /api/ai/conversations` endpoints backed by Google Gemini through the server-only `@google/genai` SDK. Catalogue retrieval is limited to active, in-stock products in active categories and stores; a strict prompt forbids inventing prices/stock and asks for JSON `{reply, productIds}`, and the server re-resolves referenced product IDs from the database (max 6, deduplicated) before returning real product cards. Per-user history is stored in `AiConversation` (latest 40 messages, 10 used as model context) with a UTC-day message limit and an IP rate limit; missing keys, timeouts, empty responses and upstream errors return distinct explicit error codes.
 - **Seeding and bootstrap:** idempotent admin seed and demo catalogue seed services with CLI entry points.
 - **Explicit integration boundaries:** Google OAuth, Cloudinary uploads, password-reset email (SMTP), SSLCommerz payments and Gemini AI return clear `503 ..._NOT_CONFIGURED` responses when credentials are absent instead of faking behaviour.
 - **Observability and config:** fail-fast validated environment configuration, structured Pino logging, MongoDB connection lifecycle and health/readiness endpoint.
@@ -52,6 +53,7 @@ NityoBazar connects neighbourhood grocery stores with customers in one marketpla
 | `cloudinary` | `^2.12.1` | Product/store/profile image hosting integration |
 | `nodemailer` | `^11.4.1` | Password-reset email delivery |
 | `multer` | `^2.5.0` | Multipart image upload handling |
+| `@google/genai` | `^3.12.0` | Server-only Google Gemini client for the shopping assistant |
 | `dotenv` | `^18.0.10` | Loading environment variables from `.env` |
 
 ### Development dependencies
@@ -121,7 +123,52 @@ When credentials are absent, the related endpoints answer with an explicit `503 
 - **Cloudinary image uploads** — `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Password-reset email** — `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`
 - **SSLCommerz payments** — `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`
-- **AI assistant (Phase 8)** — `GEMINI_API_KEY`, `GEMINI_MODEL`
+- **AI assistant (Phase 8)** — `GEMINI_API_KEY` (required to enable chat), `GEMINI_MODEL` (default `gemini-2.5-flash`), `AI_DAILY_MESSAGE_LIMIT` (default `30` messages per user per UTC day) and `AI_RATE_LIMIT_MAX` (default `20` chat requests per IP per rate-limit window). Without a key, `GET /api/ai/conversations` still works and `POST /api/ai/chat` returns `503 AI_NOT_CONFIGURED`.
+
+## Admin workspace API (Phase 7)
+
+All routes below require an authenticated administrator (`requireAuth` + `requireRole("admin")`); customers and managers receive `403 FORBIDDEN`.
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /api/admin/overview` | Platform counts (customers, managers, stores, categories, products, stock alerts, orders, revenue, transactions) and the 5 most recent orders |
+| `GET /api/admin/analytics?days=7\|14\|30` | `days` in `7..90` (default 14): daily sales/order series, orders by status, top stores and top products by delivered revenue |
+| `GET /api/admin/managers` | Paginated manager search/status filter (also `PATCH /api/admin/managers/:id/status` with `{status: "active" \| "inactive"}`) |
+| `GET/POST /api/admin/stores`, `GET/PATCH/DELETE /api/admin/stores/:id` | Store management with search/status filter, `managerId` assignment and `productCount`/`activeProductCount`/`orderCount` |
+| `GET/POST /api/admin/categories`, `GET/PATCH/DELETE /api/admin/categories/:id` | Category management with slug, icon, sort order, active flag and `productCount` |
+| `GET /api/admin/transactions` | Paginated ledger with `search` (transaction/order/checkout/provider/customer name/email), `status`, `method` and `page`/`limit` filters |
+
+Mutation rules and error codes:
+
+- Store create/update accepts `name`, `slug`, `description`, `logoUrl`, `coverUrl`, `address`, `phone`, `openingHours`, `isActive` and nullable `managerId`. A missing manager returns `404 MANAGER_NOT_FOUND`, an inactive/pending manager `409 MANAGER_NOT_ACTIVE`, and a manager already assigned to another store `409 MANAGER_ALREADY_ASSIGNED`. A store may only have one manager and a manager only one store.
+- Store slugs and category slugs are unique (`409 SLUG_TAKEN`); lowercase letters, numbers and single hyphens only.
+- `DELETE /api/admin/stores/:id` returns `409 STORE_HAS_DEPENDENCIES` when products or orders reference the store; `DELETE /api/admin/categories/:id` returns `409 CATEGORY_HAS_PRODUCTS` when products reference the category. Missing records return `404 STORE_NOT_FOUND` / `404 CATEGORY_NOT_FOUND`.
+
+## Shopping assistant API (Phase 8)
+
+| Method & path | Purpose |
+| --- | --- |
+| `POST /api/ai/chat` | Send `{message}` (1–1,000 chars, trimmed) with optional `history` (up to 20 `{role: "user" \| "assistant", content}` messages of 1–1,000 chars). Requires authentication and passes the IP AI rate limit after auth. |
+| `GET /api/ai/conversations` | Returns the caller's single stored conversation (with product cards re-resolved from the live catalogue) and today's `usage: {date, used, limit, remaining}`. |
+
+How chat is grounded and persisted:
+
+- The server loads only active products with stock greater than zero whose store and category are both active, ranks them against the message (up to 30 products in the prompt) and sends a strict system instruction that forbids invented products, prices, stock, stores or policies and requires JSON `{"reply": string, "productIds": string[]}`.
+- The Gemini call uses `@google/genai` server-side with `GEMINI_API_KEY`, JSON response mode, temperature `0.2` and a 15-second timeout. The key never reaches the client.
+- Returned `productIds` are re-resolved against the live available catalogue, deduplicated and capped at 6; unknown, inactive, out-of-stock or out-of-store IDs are dropped. Non-JSON model text is accepted as the reply with no product cards.
+- Each user has one `AiConversation` storing the latest 40 messages plus a UTC-day counter. Stored history is preferred after the first turn; a `history` array is used only when no conversation exists yet.
+- Responses are `{reply, productIds, products, usage}` for chat and `{conversations, usage}` for history.
+
+Error codes:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `503` | `AI_NOT_CONFIGURED` | `GEMINI_API_KEY` is not set |
+| `429` | `AI_DAILY_LIMIT_REACHED` | User reached `AI_DAILY_MESSAGE_LIMIT` for the current UTC day |
+| `429` | rate-limit response | IP exceeded `AI_RATE_LIMIT_MAX` in the rate-limit window |
+| `504` | `AI_TIMEOUT` | Gemini did not answer within 15 seconds |
+| `502` | `AI_UPSTREAM_ERROR` | Gemini request failed |
+| `502` | `AI_EMPTY_RESPONSE` | Gemini returned an empty answer |
 
 ## Scripts
 
@@ -141,7 +188,7 @@ Run from the repository root:
 
 ### E2E API launcher
 
-`scripts/e2e-server.mjs` starts the **compiled** server (`npm run build` first) against a disposable in-memory MongoDB with the demo catalogue, an E2E store manager (`manager.e2e@nityobazar.test` / `Password1` on `shonali-bazar`) and an E2E administrator (`admin.e2e@nityobazar.test` / `Password1`). External integrations stay unconfigured. These fixed credentials exist only in the disposable E2E database; production admins are created with `npm run seed:admin` from `ADMIN_*` env values.
+`scripts/e2e-server.mjs` starts the **compiled** server (`npm run build` first) against a disposable in-memory MongoDB with the demo catalogue, an E2E store manager (`manager.e2e@nityobazar.test` / `Password1` on `shonali-bazar`) and an E2E administrator (`admin.e2e@nityobazar.test` / `Password1`). External integrations stay unconfigured, including the Gemini assistant (`GEMINI_API_KEY` is blank so the suite verifies `503 AI_NOT_CONFIGURED` and the client's explicit error state); `AI_RATE_LIMIT_MAX` is raised so functional checks are not throttled. These fixed credentials exist only in the disposable E2E database; production admins are created with `npm run seed:admin` from `ADMIN_*` env values.
 
 ```bash
 npm run build
@@ -158,7 +205,7 @@ src/
   config/                  Environment validation, database and logger setup
   middleware/              Auth, RBAC, validation, error handling, rate limits
   modules/                 Feature modules (routes + service + model + schemas)
-    admin/ auth/ carts/ categories/ health/ manager/ orders/
+    admin/ ai/ auth/ carts/ categories/ health/ manager/ orders/
     payments/ products/ stores/ uploads/ users/
   seed/                    Admin and catalogue seeding scripts/services
   lib/                     Shared helpers (errors, passwords, tokens, slugs, etc.)
@@ -172,3 +219,4 @@ tests/                     Vitest integration suites and helpers
 - `npm test` requires no external services; the global setup starts an in-memory MongoDB replica set and each test file resets the data it touches.
 - Seed CLI tests spawn `tsx` from this repository's own `node_modules` and are safe to run offline once dependencies are installed.
 - Real external credentials are not included; Google OAuth, Cloudinary, SMTP, SSLCommerz and Gemini paths are verified for their explicit not-configured responses, not against live providers.
+- AI behaviour is tested through the injectable `AiChatClient` / `GeminiTransport` seams (`createApp({ aiChatClient })` and `createGeminiChatClient({ transport })`) with a deterministic fake covering grounded product resolution, filtering of inactive/out-of-stock products, JSON and non-JSON replies, daily limits, history, timeouts, upstream errors and the explicit `503 AI_NOT_CONFIGURED` path when no key is set.

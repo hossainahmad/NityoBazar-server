@@ -43,8 +43,12 @@ describe("environment validation", () => {
       RATE_LIMIT_MAX: 300,
       AUTH_RATE_LIMIT_MAX: 30,
       UPLOAD_RATE_LIMIT_MAX: 40,
+      AI_RATE_LIMIT_MAX: 20,
+      GEMINI_MODEL: "gemini-2.5-flash",
+      AI_DAILY_MESSAGE_LIMIT: 30,
     });
     expect(parsed.COOKIE_SECURE).toBeUndefined();
+    expect(parsed.GEMINI_API_KEY).toBeUndefined();
     expect(parsed.GOOGLE_CLIENT_ID).toBeUndefined();
     expect(parsed.GOOGLE_CLIENT_SECRET).toBeUndefined();
     expect(parsed.CLOUDINARY_CLOUD_NAME).toBeUndefined();
@@ -66,6 +70,8 @@ describe("environment validation", () => {
     ["malformed GOOGLE_CALLBACK_URL", validSource({ GOOGLE_CALLBACK_URL: "not-a-url" })],
     ["negative DELIVERY_FEE_POISHA", validSource({ DELIVERY_FEE_POISHA: "-1" })],
     ["invalid NODE_ENV", validSource({ NODE_ENV: "staging" })],
+    ["zero AI_DAILY_MESSAGE_LIMIT", validSource({ AI_DAILY_MESSAGE_LIMIT: "0" })],
+    ["non-integer AI_RATE_LIMIT_MAX", validSource({ AI_RATE_LIMIT_MAX: "2.5" })],
   ])("rejects %s", (_label, source) => {
     expectInvalid(source);
   });
@@ -81,10 +87,18 @@ describe("environment validation", () => {
         COOKIE_SECURE: "false",
         BCRYPT_ROUNDS: "10",
         NODE_ENV: "production",
+        GEMINI_API_KEY: "  test-gemini-key  ",
+        GEMINI_MODEL: "gemini-2.5-flash-lite",
+        AI_DAILY_MESSAGE_LIMIT: "12",
+        AI_RATE_LIMIT_MAX: "5",
       }),
     );
 
     expect(parsed.GOOGLE_CLIENT_ID).toBe("google-client-id");
+    expect(parsed.GEMINI_API_KEY).toBe("test-gemini-key");
+    expect(parsed.GEMINI_MODEL).toBe("gemini-2.5-flash-lite");
+    expect(parsed.AI_DAILY_MESSAGE_LIMIT).toBe(12);
+    expect(parsed.AI_RATE_LIMIT_MAX).toBe(5);
     expect(parsed.GOOGLE_CLIENT_SECRET).toBe("google-client-secret");
     expect(parsed.CLOUDINARY_CLOUD_NAME).toBe("demo-cloud");
     expect(parsed.CLOUDINARY_API_KEY).toBe("123456");

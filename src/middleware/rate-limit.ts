@@ -17,12 +17,14 @@ export interface RateLimitOptions {
   global?: RateLimitRule | false;
   auth?: RateLimitRule | false;
   upload?: RateLimitRule | false;
+  ai?: RateLimitRule | false;
 }
 
 export interface RateLimiters {
   global: RateLimitRequestHandler | null;
   auth: RateLimitRequestHandler | null;
   upload: RateLimitRequestHandler | null;
+  ai: RateLimitRequestHandler | null;
 }
 
 const HEALTH_PATH = /^\/api\/health\/?(\?.*)?$/;
@@ -63,10 +65,12 @@ export function createRateLimiters(overrides: RateLimitOptions = {}): RateLimite
   const globalRule = resolve(overrides.global, env.RATE_LIMIT_MAX);
   const authRule = resolve(overrides.auth, env.AUTH_RATE_LIMIT_MAX);
   const uploadRule = resolve(overrides.upload, env.UPLOAD_RATE_LIMIT_MAX);
+  const aiRule = resolve(overrides.ai, env.AI_RATE_LIMIT_MAX);
 
   return {
     global: globalRule ? buildLimiter(globalRule, (req) => HEALTH_PATH.test(req.originalUrl)) : null,
     auth: authRule ? buildLimiter(authRule) : null,
     upload: uploadRule ? buildLimiter(uploadRule) : null,
+    ai: aiRule ? buildLimiter(aiRule) : null,
   };
 }

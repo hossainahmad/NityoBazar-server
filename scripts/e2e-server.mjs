@@ -47,6 +47,7 @@ ensure("BCRYPT_ROUNDS", "10");
 ensure("RATE_LIMIT_MAX", "100000");
 ensure("AUTH_RATE_LIMIT_MAX", "100000");
 ensure("UPLOAD_RATE_LIMIT_MAX", "100000");
+ensure("AI_RATE_LIMIT_MAX", "100000");
 // Plain-HTTP localhost E2E: cookies are httpOnly + SameSite=Lax but not Secure.
 ensure("COOKIE_SECURE", "false");
 // Obviously fake, E2E-only JWT secrets (distinct, each > 32 characters).
@@ -67,6 +68,8 @@ process.env.SMTP_USER = "";
 process.env.SMTP_PASS = "";
 process.env.SSLCOMMERZ_STORE_ID = "";
 process.env.SSLCOMMERZ_STORE_PASSWORD = "";
+// Shopping assistant stays explicitly unconfigured for E2E (503 AI_NOT_CONFIGURED).
+process.env.GEMINI_API_KEY = "";
 
 const { MongoMemoryReplSet } = await import("mongodb-memory-server");
 

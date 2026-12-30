@@ -45,6 +45,10 @@ process.env.SSLCOMMERZ_STORE_ID = "";
 process.env.SSLCOMMERZ_STORE_PASSWORD = "";
 process.env.SSLCOMMERZ_IS_SANDBOX = "true";
 
+process.env.GEMINI_API_KEY = "";
+process.env.GEMINI_MODEL = "gemini-2.5-flash";
+process.env.AI_DAILY_MESSAGE_LIMIT = "30";
+
 process.env.DELIVERY_FEE_POISHA = "6000";
 process.env.FREE_DELIVERY_THRESHOLD_POISHA = "150000";
 
@@ -54,3 +58,4 @@ process.env.RATE_LIMIT_WINDOW_MINUTES = "15";
 process.env.RATE_LIMIT_MAX = "100000";
 process.env.AUTH_RATE_LIMIT_MAX = "100000";
 process.env.UPLOAD_RATE_LIMIT_MAX = "100000";
+process.env.AI_RATE_LIMIT_MAX = "100000";

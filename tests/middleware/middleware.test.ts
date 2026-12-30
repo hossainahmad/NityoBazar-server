@@ -59,9 +59,10 @@ describe("middleware and error handling", () => {
       expect(defaults.global).toBeTypeOf("function");
       expect(defaults.auth).toBeTypeOf("function");
       expect(defaults.upload).toBeTypeOf("function");
+      expect(defaults.ai).toBeTypeOf("function");
 
-      const disabled = createRateLimiters({ global: false, auth: false, upload: false });
-      expect(disabled).toEqual({ global: null, auth: null, upload: null });
+      const disabled = createRateLimiters({ global: false, auth: false, upload: false, ai: false });
+      expect(disabled).toEqual({ global: null, auth: null, upload: null, ai: null });
     });
 
     it("applies the global limiter to /api but skips health probes", async () => {
