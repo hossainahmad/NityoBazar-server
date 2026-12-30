@@ -26,8 +26,7 @@ import { clearTestDatabase, connectTestDatabase, disconnectTestDatabase } from "
 const app = createApp();
 
 const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const repoRoot = resolve(serverRoot, "..");
-const tsxCli = resolve(repoRoot, "node_modules/tsx/dist/cli.mjs");
+const tsxCli = resolve(serverRoot, "node_modules/tsx/dist/cli.mjs");
 const seedScript = resolve(serverRoot, "src/seed/seed-admin.ts");
 
 const VALID_SEED_ENV = {

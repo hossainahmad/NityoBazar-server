@@ -7,15 +7,16 @@
  * any cloud credentials. External integrations stay explicitly unconfigured
  * (Google sign-in → 503, uploads → 503) instead of being faked.
  *
- * Build the server first (`npm run build -w @nityobazar/server`); Playwright
- * starts and stops this script through client/playwright.config.ts.
+ * Build the server first (`npm run build`). Run this script from the server
+ * repository when the separate NityoBazar client E2E suite needs an API on
+ * :4000, or let Playwright launch it via E2E_API_COMMAND.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const appEntry = fileURLToPath(new URL("../dist/app.js", import.meta.url));
 if (!existsSync(appEntry)) {
-  console.error("[e2e-api] Compiled server not found at server/dist. Run `npm run build` first.");
+  console.error("[e2e-api] Compiled server not found at dist/. Run `npm run build` first.");
   process.exit(1);
 }
 
