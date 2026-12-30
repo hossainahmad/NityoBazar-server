@@ -71,6 +71,50 @@ describe("Gemini chat client seam", () => {
     expect(request.config.abortSignal.aborted).toBe(false);
   });
 
+  it("retries a transient upstream failure once and returns the retry result", async () => {
+    let calls = 0;
+    const client = createGeminiChatClient({
+      apiKey: "test-key",
+      retryDelayMs: 0,
+      transport: {
+        generateContent: async () => {
+          calls += 1;
+          if (calls === 1) {
+            throw Object.assign(new Error("Service unavailable"), { status: 503 });
+          }
+          return { text: '{"reply":"Try rice","productIds":[]}' };
+        },
+      },
+    });
+    const text = await client.generate({
+      systemInstruction: "rules",
+      history: [],
+      message: "hello",
+    });
+    expect(text).toBe('{"reply":"Try rice","productIds":[]}');
+    expect(calls).toBe(2);
+  });
+
+  it("does not retry non-transient upstream failures", async () => {
+    let calls = 0;
+    const client = createGeminiChatClient({
+      apiKey: "test-key",
+      retryDelayMs: 0,
+      transport: {
+        generateContent: async () => {
+          calls += 1;
+          throw Object.assign(new Error("Invalid API key"), { status: 401 });
+        },
+      },
+    });
+    await expectAppError(
+      client.generate({ systemInstruction: "rules", history: [], message: "hello" }),
+      502,
+      "AI_UPSTREAM_ERROR",
+    );
+    expect(calls).toBe(1);
+  });
+
   it("maps empty responses to 502 AI_EMPTY_RESPONSE", async () => {
     const client = createGeminiChatClient({
       apiKey: "test-key",
@@ -91,6 +135,7 @@ describe("Gemini chat client seam", () => {
   ])("maps %s to 504 AI_TIMEOUT", async (_label, error) => {
     const client = createGeminiChatClient({
       apiKey: "test-key",
+      retryDelayMs: 0,
       transport: { generateContent: async () => Promise.reject(error) },
     });
     const appError = await expectAppError(
@@ -102,8 +147,11 @@ describe("Gemini chat client seam", () => {
   });
 
   it("maps other upstream failures to a friendly 502 AI_UPSTREAM_ERROR without leaking details", async () => {
+    const logger = { warn: vi.fn() };
     const client = createGeminiChatClient({
       apiKey: "test-key",
+      retryDelayMs: 0,
+      logger,
       transport: {
         generateContent: async () => {
           throw new Error("API key test-key invalid; internal quota stack");
@@ -119,6 +167,10 @@ describe("Gemini chat client seam", () => {
       "The shopping assistant is temporarily unavailable. Please try again in a moment.",
     );
     expect(appError.message).not.toContain("test-key");
+    expect(logger.warn).toHaveBeenCalled();
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).not.toContain("test-key");
+    expect(logged).toContain("[REDACTED]");
   });
 
   it("preserves AppError responses thrown by the transport", async () => {

@@ -1,4 +1,5 @@
 ﻿import { GoogleGenAI } from "@google/genai";
+import type { Logger } from "pino";
 
 import { AppError } from "../../lib/app-error.js";
 
@@ -42,10 +43,16 @@ export interface GeminiConfig {
   apiKey?: string;
   model?: string;
   transport?: GeminiTransport;
+  logger?: Pick<Logger, "warn">;
+  /** Override for tests; production waits briefly before retrying. */
+  retryDelayMs?: number;
 }
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const GEMINI_TIMEOUT_MS = 15_000;
+const GEMINI_TIMEOUT_MS = 25_000;
+const MAX_GENERATE_ATTEMPTS = 2;
+const DEFAULT_RETRY_DELAY_MS = 400;
+const RETRYABLE_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 function isTimeoutOrAbort(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -56,10 +63,48 @@ function isTimeoutOrAbort(error: unknown): boolean {
   );
 }
 
+function upstreamErrorStatus(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const candidate = error as { status?: unknown; statusCode?: unknown; code?: unknown };
+  for (const value of [candidate.status, candidate.statusCode, candidate.code]) {
+    if (typeof value === "number" && Number.isInteger(value)) return value;
+  }
+  return undefined;
+}
+
+function isRetryableError(error: unknown): boolean {
+  if (isTimeoutOrAbort(error)) return true;
+  const status = upstreamErrorStatus(error);
+  if (status !== undefined) return RETRYABLE_STATUS_CODES.has(status);
+  if (!(error instanceof Error)) return false;
+  const code = (error as Error & { code?: unknown }).code;
+  if (
+    typeof code === "string" &&
+    /^(ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR_)/.test(code)
+  ) {
+    return true;
+  }
+  return /fetch failed|network|socket|connection reset/i.test(error.message);
+}
+
+function sanitizeUpstreamMessage(error: unknown, apiKey: string | undefined): string {
+  let message = error instanceof Error ? error.message : String(error);
+  if (apiKey) message = message.split(apiKey).join("[REDACTED]");
+  return message
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
+    .replace(/([?&]key=)[^&\s"']+/gi, "$1[REDACTED]")
+    .slice(0, 500);
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function createGeminiChatClient(config: GeminiConfig): AiChatClient {
   const apiKey = config.apiKey?.trim();
   const model = config.model?.trim() || DEFAULT_MODEL;
   const configured = Boolean(apiKey);
+  const retryDelayMs = config.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const sdkClient = configured && !config.transport ? new GoogleGenAI({ apiKey }) : null;
   const transport: GeminiTransport | null =
     config.transport ??
@@ -89,42 +134,63 @@ export function createGeminiChatClient(config: GeminiConfig): AiChatClient {
         { role: "user", parts: [{ text: input.message }] },
       ];
 
-      try {
-        const response = await transport.generateContent({
-          model,
-          contents,
-          config: {
-            systemInstruction: input.systemInstruction,
-            responseMimeType: "application/json",
-            temperature: 0.2,
-            abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-          },
-        });
+      let lastError: unknown;
 
-        const text = response.text?.trim();
-        if (!text) {
-          throw new AppError(
-            502,
-            "AI_EMPTY_RESPONSE",
-            "The shopping assistant returned an empty answer. Please try again.",
+      for (let attempt = 1; attempt <= MAX_GENERATE_ATTEMPTS; attempt += 1) {
+        try {
+          const response = await transport.generateContent({
+            model,
+            contents,
+            config: {
+              systemInstruction: input.systemInstruction,
+              responseMimeType: "application/json",
+              temperature: 0.2,
+              abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+            },
+          });
+
+          const text = response.text?.trim();
+          if (!text) {
+            throw new AppError(
+              502,
+              "AI_EMPTY_RESPONSE",
+              "The shopping assistant returned an empty answer. Please try again.",
+            );
+          }
+          return text;
+        } catch (error) {
+          if (error instanceof AppError) throw error;
+          lastError = error;
+          const retryable = isRetryableError(error) && attempt < MAX_GENERATE_ATTEMPTS;
+          const timedOut = isTimeoutOrAbort(error);
+          config.logger?.warn(
+            {
+              attempt,
+              maxAttempts: MAX_GENERATE_ATTEMPTS,
+              willRetry: retryable,
+              errName: error instanceof Error ? error.name : "UnknownError",
+              errStatus: upstreamErrorStatus(error),
+              errMessage: sanitizeUpstreamMessage(error, apiKey),
+            },
+            timedOut ? "Gemini request timed out" : "Gemini request failed",
           );
+          if (!retryable) break;
+          if (retryDelayMs > 0) await wait(retryDelayMs);
         }
-        return text;
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        if (isTimeoutOrAbort(error)) {
-          throw new AppError(
-            504,
-            "AI_TIMEOUT",
-            "The shopping assistant took too long to respond. Please try again.",
-          );
-        }
+      }
+
+      if (isTimeoutOrAbort(lastError)) {
         throw new AppError(
-          502,
-          "AI_UPSTREAM_ERROR",
-          "The shopping assistant is temporarily unavailable. Please try again in a moment.",
+          504,
+          "AI_TIMEOUT",
+          "The shopping assistant took too long to respond. Please try again.",
         );
       }
+      throw new AppError(
+        502,
+        "AI_UPSTREAM_ERROR",
+        "The shopping assistant is temporarily unavailable. Please try again in a moment.",
+      );
     },
   };
 }

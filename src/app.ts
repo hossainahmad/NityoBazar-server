@@ -96,6 +96,7 @@ export function createApp(options: AppOptions = {}): Express {
     createGeminiChatClient({
       apiKey: env.GEMINI_API_KEY,
       model: env.GEMINI_MODEL,
+      logger: log,
     });
   const aiDailyMessageLimit = options.aiDailyMessageLimit ?? env.AI_DAILY_MESSAGE_LIMIT;
   const limiters = createRateLimiters(options.rateLimits);
