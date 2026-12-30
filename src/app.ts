@@ -1,7 +1,7 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
-import express, { type Express } from "express";
-import helmet from "helmet";
+import express, { type Express, type RequestHandler } from "express";
+import helmetModule from "helmet";
 import type { Logger } from "pino";
 
 import { connectDatabase } from "./config/database.js";
@@ -29,6 +29,12 @@ import { createStoresRouter } from "./modules/stores/store.routes.js";
 import { createCloudinaryImageStorage, type ImageStorage } from "./modules/uploads/image-storage.js";
 import { createUploadsRouter } from "./modules/uploads/uploads.routes.js";
 import { createUsersRouter } from "./modules/users/user.routes.js";
+
+// Vercel's backend TypeScript build resolves helmet's default export as a
+// module namespace (its package exports map has no `types` condition), while
+// local `tsc` sees the callable signature. The cast keeps both environments
+// type-checking against the same runtime default export.
+const helmet = helmetModule as unknown as () => RequestHandler;
 
 export interface AppOptions {
   logger?: Logger;
