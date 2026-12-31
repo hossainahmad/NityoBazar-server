@@ -415,7 +415,7 @@ describe("Mongoose models", () => {
         orderInput({
           status: "ready_for_delivery",
           paymentStatus: "paid",
-          paymentMethod: "sslcommerz",
+          paymentMethod: "stripe",
           statusHistory: [{ status: "pending", at: new Date() }, { status: "confirmed", at: new Date(), note: "Verified" }],
         }),
       );
@@ -439,8 +439,8 @@ describe("Mongoose models", () => {
         paymentNumber: "PAY-20261227-000001",
         checkoutGroup: "11111111-1111-4111-8111-111111111111",
         customer: new Types.ObjectId(),
-        method: "sslcommerz" as const,
-        provider: "sslcommerz",
+        method: "stripe" as const,
+        provider: "stripe",
         amount: 21000,
         ...overrides,
       };
@@ -454,7 +454,7 @@ describe("Mongoose models", () => {
         customer: new Types.ObjectId(),
         transactionId: "TXN-20261227-000001",
         amount: 21000,
-        method: "sslcommerz" as const,
+        method: "stripe" as const,
         status: "initiated" as const,
         ...overrides,
       };

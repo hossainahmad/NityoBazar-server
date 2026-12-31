@@ -95,7 +95,7 @@ async function seedOrder(input: {
 async function seedTransaction(input: {
   customer: string;
   amount: number;
-  method: "cod" | "sslcommerz";
+  method: "cod" | "stripe";
   status: TransactionStatus;
   transactionId: string;
   orderNumbers?: string[];
@@ -107,7 +107,7 @@ async function seedTransaction(input: {
     checkoutGroup,
     customer: input.customer,
     method: input.method,
-    provider: input.method === "cod" ? "cod" : "sslcommerz",
+    provider: input.method,
     amount: input.amount,
     status: "pending",
   });
@@ -254,7 +254,7 @@ describe("admin overview and analytics", () => {
     await seedTransaction({
       customer: customer._id.toString(),
       amount: 9000,
-      method: "sslcommerz",
+      method: "stripe",
       status: "failed",
       transactionId: "TXN-FAILED",
     });
@@ -695,18 +695,18 @@ describe("admin transactions", () => {
     await seedTransaction({
       customer: fatima._id.toString(),
       amount: 45000,
-      method: "sslcommerz",
+      method: "stripe",
       status: "failed",
-      transactionId: "TXN-SSL-002",
+      transactionId: "TXN-STRIPE-002",
       orderNumbers: ["ORD-1002"],
       occurredAt: new Date(now.getTime() - 2000),
     });
     const latest = await seedTransaction({
       customer: fatima._id.toString(),
       amount: 55000,
-      method: "sslcommerz",
+      method: "stripe",
       status: "success",
-      transactionId: "TXN-SSL-003",
+      transactionId: "TXN-STRIPE-003",
       orderNumbers: ["ORD-1003", "ORD-1004"],
       occurredAt: now,
     });
@@ -716,11 +716,11 @@ describe("admin transactions", () => {
     expect(all.body.meta).toMatchObject({ page: 1, limit: 2, total: 3, totalPages: 2 });
     expect(all.body.data.transactions[0]).toMatchObject({
       id: latest._id.toString(),
-      transactionId: "TXN-SSL-003",
+      transactionId: "TXN-STRIPE-003",
       orderNumbers: ["ORD-1003", "ORD-1004"],
       customer: { id: fatima._id.toString(), name: "Fatima Noor", email: "fatima.tx@example.com" },
       amount: 55000,
-      method: "sslcommerz",
+      method: "stripe",
       status: "success",
       providerStatus: "VALIDATED",
     });
@@ -728,7 +728,7 @@ describe("admin transactions", () => {
 
     const statusFilter = await admin.get("/api/admin/transactions?status=failed").expect(200);
     expect(statusFilter.body.data.transactions.map((row: { transactionId: string }) => row.transactionId)).toEqual([
-      "TXN-SSL-002",
+      "TXN-STRIPE-002",
     ]);
 
     const methodFilter = await admin.get("/api/admin/transactions?method=cod").expect(200);
@@ -741,9 +741,9 @@ describe("admin transactions", () => {
     expect(customerSearch.body.data.transactions[0].transactionId).toBe("TXN-COD-001");
 
     const orderSearch = await admin.get("/api/admin/transactions?search=ORD-1004").expect(200);
-    expect(orderSearch.body.data.transactions[0].transactionId).toBe("TXN-SSL-003");
+    expect(orderSearch.body.data.transactions[0].transactionId).toBe("TXN-STRIPE-003");
 
-    const txnSearch = await admin.get("/api/admin/transactions?search=TXN-SSL").expect(200);
+    const txnSearch = await admin.get("/api/admin/transactions?search=TXN-STRIPE").expect(200);
     expect(txnSearch.body.data.transactions).toHaveLength(2);
 
     await admin.get("/api/admin/transactions?status=unknown").expect(422);

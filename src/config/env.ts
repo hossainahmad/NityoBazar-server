@@ -70,16 +70,6 @@ const envSchema = z
     SMTP_PASS: optionalString,
     MAIL_FROM: z.string().trim().min(1).max(254).default("NityoBazar <no-reply@nityobazar.test>"),
 
-    // --- SSLCommerz payments (optional until sandbox/live credentials exist) --
-    SSLCOMMERZ_STORE_ID: optionalString,
-    SSLCOMMERZ_STORE_PASSWORD: optionalString,
-    SSLCOMMERZ_IS_SANDBOX: z
-      .preprocess(
-        blankToUndefined,
-        z.enum(["true", "false"]).transform((value) => value === "true").optional(),
-      )
-      .transform((value) => value ?? true),
-
     // --- Stripe payments (optional until credentials are supplied) ----------
     STRIPE_SECRET_KEY: optionalString,
     STRIPE_WEBHOOK_SECRET: optionalString,

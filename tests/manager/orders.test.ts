@@ -123,7 +123,7 @@ async function createPaymentDirect(input: DirectPaymentInput) {
     checkoutGroup: input.checkoutGroup,
     customer: input.customer,
     method: input.method ?? "cod",
-    provider: input.method === "sslcommerz" ? "sslcommerz" : "cod",
+    provider: input.method,
     amount: input.amount ?? 16000,
     status: input.status ?? "pending",
     paidAt: input.paidAt ?? null,
@@ -615,7 +615,7 @@ describe("manager orders", () => {
         customer: customer._id,
         product: product._id,
         status: "processing",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "paid",
         deliveryAddress: { name: "Detail Receiver", phone: "+8801810101010", city: "Sylhet" },
       });
@@ -625,7 +625,7 @@ describe("manager orders", () => {
         id: order.id,
         orderNumber: order.orderNumber,
         status: "processing",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "paid",
         deliveryAddress: {
           name: "Detail Receiver",
@@ -665,7 +665,7 @@ describe("manager orders", () => {
         customer: customer._id,
         product: product._id,
         status: "pending",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "paid",
       });
 
@@ -921,13 +921,13 @@ describe("manager orders", () => {
         checkoutGroup,
         quantity: 2,
         status: "confirmed",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "unpaid",
       });
       const payment = await createPaymentDirect({
         checkoutGroup,
         customer: customer._id,
-        method: "sslcommerz",
+        method: "stripe",
         status: "pending",
         amount: order.total,
       });
@@ -967,7 +967,7 @@ describe("manager orders", () => {
         orderNumbers: [order.orderNumber],
         customer: customer._id,
         amount: order.total,
-        method: "sslcommerz",
+        method: "stripe",
         status: "cancelled",
         providerStatus: "manager_cancelled",
         rawMeta: { reason: note },
@@ -994,14 +994,14 @@ describe("manager orders", () => {
         checkoutGroup,
         quantity: 1,
         status: "pending",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "paid",
       });
       const paidAt = new Date("2026-05-01T08:00:00.000Z");
       const payment = await createPaymentDirect({
         checkoutGroup,
         customer: customer._id,
-        method: "sslcommerz",
+        method: "stripe",
         status: "paid",
         paidAt,
         amount: order.total,
@@ -1060,7 +1060,7 @@ describe("manager orders", () => {
         checkoutGroup,
         quantity: 3,
         status: "pending",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "unpaid",
       });
       const orderTwo = await createOrderDirect({
@@ -1070,13 +1070,13 @@ describe("manager orders", () => {
         checkoutGroup,
         quantity: 3,
         status: "pending",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "unpaid",
       });
       const payment = await createPaymentDirect({
         checkoutGroup,
         customer: customer._id,
-        method: "sslcommerz",
+        method: "stripe",
         status: "pending",
         amount: orderOne.total + orderTwo.total,
       });
@@ -1115,7 +1115,7 @@ describe("manager orders", () => {
         checkoutGroup,
         customer: customer._id,
         amount: orderOne.total + orderTwo.total,
-        method: "sslcommerz",
+        method: "stripe",
         status: "cancelled",
         providerStatus: "manager_cancelled",
         rawMeta: { reason: secondNote },
@@ -1382,13 +1382,13 @@ describe("manager orders", () => {
         product: product._id,
         checkoutGroup,
         status: "out_for_delivery",
-        paymentMethod: "sslcommerz",
+        paymentMethod: "stripe",
         paymentStatus: "paid",
       });
       const payment = await createPaymentDirect({
         checkoutGroup,
         customer: customer._id,
-        method: "sslcommerz",
+        method: "stripe",
         status: "paid",
         paidAt: new Date("2026-06-01T00:00:00.000Z"),
         amount: order.total,

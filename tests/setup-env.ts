@@ -41,9 +41,8 @@ process.env.SMTP_USER = "";
 process.env.SMTP_PASS = "";
 process.env.MAIL_FROM = "NityoBazar <no-reply@nityobazar.test>";
 
-process.env.SSLCOMMERZ_STORE_ID = "";
-process.env.SSLCOMMERZ_STORE_PASSWORD = "";
-process.env.SSLCOMMERZ_IS_SANDBOX = "true";
+process.env.STRIPE_SECRET_KEY = "";
+process.env.STRIPE_WEBHOOK_SECRET = "";
 
 process.env.GEMINI_API_KEY = "";
 process.env.GEMINI_MODEL = "gemini-3.5-flash-lite";

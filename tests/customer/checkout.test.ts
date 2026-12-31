@@ -10,7 +10,6 @@ import { ProductModel } from "../../src/modules/products/product.model.js";
 import { createUserWithSession, type CookieJar } from "../helpers/auth.js";
 import { createCategory, createProduct, createStore } from "../helpers/catalogue.js";
 import {
-  FakeSslCommerzGateway,
   FakeStripeGateway,
   addToCart,
   authGet,
@@ -19,16 +18,9 @@ import {
 } from "../helpers/customer.js";
 import { clearTestDatabase, connectTestDatabase, disconnectTestDatabase } from "../helpers/database.js";
 
-const gateway = new FakeSslCommerzGateway(false);
-const app = createApp({ sslCommerzGateway: gateway });
-
-const configuredGateway = new FakeSslCommerzGateway(true);
-const configuredApp = createApp({ sslCommerzGateway: configuredGateway });
+const app = createApp();
 const stripeGateway = new FakeStripeGateway(true);
-const stripeConfiguredApp = createApp({
-  sslCommerzGateway: gateway,
-  stripeGateway,
-});
+const stripeConfiguredApp = createApp({ stripeGateway });
 
 interface CheckoutFixtures {
   store1Id: string;
@@ -113,11 +105,8 @@ describe("checkout and order placement", () => {
 
   beforeEach(async () => {
     await clearTestDatabase();
-    gateway.initCalls.length = 0;
-    gateway.initError = null;
-    configuredGateway.initCalls.length = 0;
-    configuredGateway.initError = null;
-    configuredGateway.validateCalls.length = 0;
+    stripeGateway.checkoutCalls.length = 0;
+    stripeGateway.checkoutError = null;
   });
 
   afterAll(async () => {
@@ -172,14 +161,14 @@ describe("checkout and order placement", () => {
 
     const response = await authPost(app, fixtures.jar, "/api/orders", {
       mode: "preview",
-      paymentMethod: "sslcommerz",
+      paymentMethod: "cod",
       deliveryAddress: defaultDeliveryAddress({ note: "Call before delivery" }),
     }).expect(200);
 
     const preview = response.body.data.preview;
     expect(preview).toMatchObject({
-      paymentMethod: "sslcommerz",
-      paymentOptions: { cod: true, sslcommerz: false, stripe: false },
+      paymentMethod: "cod",
+      paymentOptions: { cod: true, stripe: false },
       deliveryAddress: {
         name: "Rahim Uddin",
         phone: "+8801711000000",
@@ -211,16 +200,15 @@ describe("checkout and order placement", () => {
     expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(5);
     expect(await CartModel.findOne({ user: fixtures.userId }).then((cart) => cart?.items.length)).toBe(3);
 
-    // A configured gateway advertises SSLCommerz as available in preview.
-    const configuredPreview = await authPost(configuredApp, fixtures.jar, "/api/orders", {
+    // Stripe is advertised only when the server has both credentials.
+    const configuredPreview = await authPost(stripeConfiguredApp, fixtures.jar, "/api/orders", {
       mode: "preview",
-      paymentMethod: "sslcommerz",
+      paymentMethod: "stripe",
       deliveryAddress: defaultDeliveryAddress(),
     }).expect(200);
     expect(configuredPreview.body.data.preview.paymentOptions).toEqual({
       cod: true,
-      sslcommerz: true,
-      stripe: false,
+      stripe: true,
     });
   });
 
@@ -235,7 +223,6 @@ describe("checkout and order placement", () => {
 
     expect(preview.body.data.preview.paymentOptions).toEqual({
       cod: true,
-      sslcommerz: false,
       stripe: true,
     });
   });
@@ -486,32 +473,6 @@ describe("checkout and order placement", () => {
     });
   });
 
-  it("rejects SSLCommerz checkout explicitly when the gateway is not configured", async () => {
-    const fixtures = await seedCheckout();
-    await fillMultiStoreCart(app, fixtures);
-
-    const response = await authPost(
-      app,
-      fixtures.jar,
-      "/api/orders",
-      checkoutBody({ paymentMethod: "sslcommerz" }),
-    ).expect(503);
-
-    expect(response.body).toEqual({
-      success: false,
-      error: {
-        code: "PAYMENT_NOT_CONFIGURED",
-        message: "Online payments are not configured on this server.",
-      },
-    });
-    expect(await OrderModel.countDocuments()).toBe(0);
-    expect(await PaymentModel.countDocuments()).toBe(0);
-    expect(await TransactionModel.countDocuments()).toBe(0);
-    expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(5);
-    const cart = await authGet(app, fixtures.jar, "/api/cart").expect(200);
-    expect(cart.body.data.cart.summary.itemCount).toBe(5);
-  });
-
   it("rejects Stripe checkout without both server credentials before reserving inventory", async () => {
     const fixtures = await seedCheckout();
     await addToCart(app, fixtures.jar, fixtures.productAId, 1);
@@ -529,69 +490,16 @@ describe("checkout and order placement", () => {
     expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(5);
   });
 
-  it("initializes a configured SSLCommerz checkout and returns the gateway redirect URL", async () => {
-    const fixtures = await seedCheckout(configuredApp, "ssl-checkout@example.com");
-    await fillMultiStoreCart(configuredApp, fixtures);
-    configuredGateway.redirectUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/redirect/abc123";
-
-    const response = await authPost(
-      configuredApp,
-      fixtures.jar,
-      "/api/orders",
-      checkoutBody({ paymentMethod: "sslcommerz" }),
-    ).expect(201);
-
-    const { orders, payment, paymentUrl } = response.body.data;
-    expect(paymentUrl).toBe("https://sandbox.sslcommerz.com/gwprocess/v4/redirect/abc123");
-    expect(orders).toHaveLength(2);
-    expect(payment).toMatchObject({
-      method: "sslcommerz",
-      provider: "sslcommerz",
-      amount: 63000,
-      status: "pending",
-    });
-
-    expect(configuredGateway.initCalls).toHaveLength(1);
-    const initCall = configuredGateway.initCalls[0];
-    expect(initCall).toMatchObject({
-      paymentNumber: payment.paymentNumber,
-      amount: 63000,
-      customer: {
-        name: "Rahim Uddin",
-        email: "ssl-checkout@example.com",
-        phone: "+8801711000000",
-        address: "House 12, Road 5, Dhanmondi",
-        city: "Dhaka",
-      },
-      productName: `NityoBazar order ${payment.paymentNumber}`,
-      successUrl: `http://localhost:4000/api/payments/sslcommerz/redirect/success?payment=${payment.paymentNumber}`,
-      failUrl: `http://localhost:4000/api/payments/sslcommerz/redirect/fail?payment=${payment.paymentNumber}`,
-      cancelUrl: `http://localhost:4000/api/payments/sslcommerz/redirect/cancel?payment=${payment.paymentNumber}`,
-      ipnUrl: "http://localhost:4000/api/payments/sslcommerz/ipn",
-    });
-
-    expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(3);
-    const cart = await authGet(configuredApp, fixtures.jar, "/api/cart").expect(200);
-    expect(cart.body.data.cart.items).toEqual([]);
-
-    const transactions = await TransactionModel.find({ checkoutGroup: payment.checkoutGroup }).lean();
-    expect(transactions).toHaveLength(1);
-    expect(transactions[0]).toMatchObject({
-      status: "initiated",
-      providerStatus: "gateway_pending",
-    });
-  });
-
   it("compensates a failed gateway initialization: restores stock, cart and cancels orders", async () => {
-    const fixtures = await seedCheckout(configuredApp, "ssl-fail@example.com");
-    await fillMultiStoreCart(configuredApp, fixtures);
-    configuredGateway.initError = new Error("gateway unreachable");
+    const fixtures = await seedCheckout(stripeConfiguredApp, "stripe-fail@example.com");
+    await fillMultiStoreCart(stripeConfiguredApp, fixtures);
+    stripeGateway.checkoutError = new Error("gateway unreachable");
 
     const response = await authPost(
-      configuredApp,
+      stripeConfiguredApp,
       fixtures.jar,
       "/api/orders",
-      checkoutBody({ paymentMethod: "sslcommerz" }),
+      checkoutBody({ paymentMethod: "stripe" }),
     ).expect(502);
 
     expect(response.body).toEqual({
@@ -606,7 +514,7 @@ describe("checkout and order placement", () => {
     expect((await ProductModel.findById(fixtures.productAId))?.stock).toBe(5);
     expect((await ProductModel.findById(fixtures.productBId))?.stock).toBe(10);
     expect((await ProductModel.findById(fixtures.productCId))?.stock).toBe(2);
-    const cart = await authGet(configuredApp, fixtures.jar, "/api/cart").expect(200);
+    const cart = await authGet(stripeConfiguredApp, fixtures.jar, "/api/cart").expect(200);
     expect(cart.body.data.cart.summary).toMatchObject({
       itemCount: 5,
       subtotal: 65000,
@@ -658,7 +566,7 @@ describe("checkout and order placement", () => {
       amount: 63000,
     });
 
-    const overview = await authGet(configuredApp, fixtures.jar, "/api/orders/overview").expect(200);
+    const overview = await authGet(stripeConfiguredApp, fixtures.jar, "/api/orders/overview").expect(200);
     expect(overview.body.data.overview).toMatchObject({
       totalOrders: 2,
       pendingOrders: 0,

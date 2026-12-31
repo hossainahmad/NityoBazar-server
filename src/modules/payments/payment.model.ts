@@ -20,9 +20,9 @@ export interface Payment {
   provider: string;
   amount: number;
   status: PaymentStatus;
-  /** SSLCommerz bank_tran_id. */
+  /** Gateway transaction reference. */
   providerRef?: string | null;
-  /** SSLCommerz val_id that was validated server-side. */
+  /** Verified gateway callback identifier. */
   validationId?: string | null;
   /** Stripe Checkout session id used to correlate signed webhook events. */
   checkoutSessionId?: string | null;

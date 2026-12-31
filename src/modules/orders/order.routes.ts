@@ -5,7 +5,6 @@ import { AppError } from "../../lib/app-error.js";
 import { sendSuccess } from "../../lib/api-response.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { getValidated, validate } from "../../middleware/validate.js";
-import type { SslCommerzGateway } from "../payments/sslcommerz.gateway.js";
 import type { StripeGateway } from "../payments/stripe.gateway.js";
 import {
   cancelCustomerOrder,
@@ -26,7 +25,6 @@ import {
 } from "./order.validation.js";
 
 export interface OrdersRouterDeps {
-  sslCommerzGateway: SslCommerzGateway;
   stripeGateway: StripeGateway;
   logger?: Logger;
 }
@@ -51,7 +49,6 @@ export function createOrdersRouter(deps: OrdersRouterDeps): Router {
       const result = await previewCheckout(
         userId,
         input,
-        deps.sslCommerzGateway.configured,
         deps.stripeGateway.configured,
       );
       sendSuccess(res, result);
@@ -62,7 +59,6 @@ export function createOrdersRouter(deps: OrdersRouterDeps): Router {
       userId,
       input,
       {
-        sslCommerzGateway: deps.sslCommerzGateway,
         stripeGateway: deps.stripeGateway,
         logger: deps.logger,
       },

@@ -23,7 +23,6 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { createManagerRouter } from "./modules/manager/manager.routes.js";
 import { createOrdersRouter } from "./modules/orders/order.routes.js";
 import { createPaymentsRouter } from "./modules/payments/payment.routes.js";
-import { createSslCommerzGateway, type SslCommerzGateway } from "./modules/payments/sslcommerz.gateway.js";
 import { createStripeGateway, type StripeGateway } from "./modules/payments/stripe.gateway.js";
 import { createProductsRouter } from "./modules/products/product.routes.js";
 import { createStoresRouter } from "./modules/stores/store.routes.js";
@@ -43,7 +42,6 @@ export interface AppOptions {
   googleOAuth?: GoogleOAuthClient;
   imageStorage?: ImageStorage;
   emailSender?: EmailSender;
-  sslCommerzGateway?: SslCommerzGateway;
   stripeGateway?: StripeGateway;
   aiChatClient?: AiChatClient;
   aiDailyMessageLimit?: number;
@@ -58,7 +56,7 @@ export interface AppOptions {
 /**
  * Builds the Express application without binding a port (so tests can use
  * supertest and the server entrypoint stays separate from app wiring).
- * External integrations (Google OAuth, Cloudinary, SMTP, SSLCommerz, Stripe) can be
+ * External integrations (Google OAuth, Cloudinary, SMTP and Stripe) can be
  * injected for tests.
  */
 export function createApp(options: AppOptions = {}): Express {
@@ -85,13 +83,6 @@ export function createApp(options: AppOptions = {}): Express {
       user: env.SMTP_USER,
       pass: env.SMTP_PASS,
       from: env.MAIL_FROM,
-    });
-  const sslCommerzGateway =
-    options.sslCommerzGateway ??
-    createSslCommerzGateway({
-      storeId: env.SSLCOMMERZ_STORE_ID,
-      storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
-      sandbox: env.SSLCOMMERZ_IS_SANDBOX,
     });
   const stripeGateway =
     options.stripeGateway ??
@@ -145,7 +136,6 @@ export function createApp(options: AppOptions = {}): Express {
   const originCheck = verifyRequestOrigin(allowedOrigins);
   app.use("/api", (req, res, next) => {
     if (
-      req.originalUrl.startsWith("/api/payments/sslcommerz/") ||
       req.originalUrl.startsWith("/api/payments/stripe/webhook")
     ) {
       next();
@@ -197,11 +187,11 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/api/cart", createCartRouter());
   app.use(
     "/api/orders",
-    createOrdersRouter({ sslCommerzGateway, stripeGateway, logger: log }),
+    createOrdersRouter({ stripeGateway, logger: log }),
   );
   app.use(
     "/api/payments",
-    createPaymentsRouter({ sslCommerzGateway, stripeGateway, logger: log }),
+    createPaymentsRouter({ stripeGateway }),
   );
 
   // Store manager features (Phase 6): own store, products, inventory and orders.

@@ -8,16 +8,10 @@ import type {
 } from "../../src/lib/email-sender.js";
 import type { DeliveryAddress } from "../../src/modules/orders/order.model.js";
 import type {
-  SslCommerzGateway,
-  SslCommerzInitInput,
-  SslCommerzInitResult,
-  SslCommerzValidationResult,
-} from "../../src/modules/payments/sslcommerz.gateway.js";
-import {
-  type StripeCheckoutInput,
-  type StripeCheckoutResult,
-  type StripeGateway,
-  type StripeWebhookEvent,
+  StripeCheckoutInput,
+  StripeCheckoutResult,
+  StripeGateway,
+  StripeWebhookEvent,
 } from "../../src/modules/payments/stripe.gateway.js";
 import { AppError } from "../../src/lib/app-error.js";
 import type { User } from "../../src/modules/users/user.model.js";
@@ -39,37 +33,6 @@ export class FakeEmailSender implements EmailSender {
   }
 }
 
-/** Deterministic fake SSLCommerz client that records every gateway call. */
-export class FakeSslCommerzGateway implements SslCommerzGateway {
-  readonly configured: boolean;
-  readonly initCalls: SslCommerzInitInput[] = [];
-  readonly validateCalls: Array<{ valId: string }> = [];
-  readonly validations = new Map<string, SslCommerzValidationResult>();
-  initError: Error | null = null;
-  validateError: Error | null = null;
-  redirectUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/redirect/session-test";
-
-  constructor(configured = true) {
-    this.configured = configured;
-  }
-
-  async init(input: SslCommerzInitInput): Promise<SslCommerzInitResult> {
-    this.initCalls.push(input);
-    if (this.initError) throw this.initError;
-    return { redirectUrl: this.redirectUrl };
-  }
-
-  async validate(input: { valId: string }): Promise<SslCommerzValidationResult> {
-    this.validateCalls.push(input);
-    if (this.validateError) throw this.validateError;
-    const result = this.validations.get(input.valId);
-    if (!result) {
-      throw new Error(`Unexpected val_id in test: ${input.valId}`);
-    }
-    return result;
-  }
-}
-
 /** Deterministic fake Stripe client for Checkout and webhook integration tests. */
 export class FakeStripeGateway implements StripeGateway {
   readonly configured: boolean;
@@ -78,6 +41,7 @@ export class FakeStripeGateway implements StripeGateway {
   readonly webhookCalls: Array<{ payload: string; signature: string }> = [];
   webhookEvent: StripeWebhookEvent | null = null;
   checkoutUrl = "https://checkout.stripe.com/c/pay/cs_test_checkout";
+  checkoutError: Error | null = null;
 
   constructor(configured = true) {
     this.configured = configured;
@@ -85,6 +49,7 @@ export class FakeStripeGateway implements StripeGateway {
 
   async createCheckoutSession(input: StripeCheckoutInput): Promise<StripeCheckoutResult> {
     this.checkoutCalls.push(input);
+    if (this.checkoutError) throw this.checkoutError;
     const sessionId = `cs_test_${this.checkoutCalls.length}`;
     return { sessionId, checkoutUrl: this.checkoutUrl };
   }
@@ -159,28 +124,4 @@ export async function addToCart(
     productId: productId.toString(),
     quantity,
   }).expect(200);
-}
-
-/** Creates an online payment validation payload accepted by the fake gateway. */
-export function validGatewayValidation(input: {
-  paymentNumber: string;
-  amount: number;
-  status?: string;
-  bankTranId?: string;
-  valId?: string;
-}): SslCommerzValidationResult {
-  return {
-    status: input.status ?? "VALID",
-    tranId: input.paymentNumber,
-    amount: (input.amount / 100).toFixed(2),
-    currency: "BDT",
-    bankTranId: input.bankTranId ?? "BANK-TRAN-123",
-    valId: input.valId ?? `VAL-${input.paymentNumber}`,
-    raw: {
-      status: input.status ?? "VALID",
-      tran_id: input.paymentNumber,
-      amount: (input.amount / 100).toFixed(2),
-      currency: "BDT",
-    },
-  };
 }

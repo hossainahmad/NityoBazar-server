@@ -3,7 +3,7 @@ import mongoose, { Types } from "mongoose";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/app-error.js";
 import { CartModel, MAX_CART_ITEM_QUANTITY } from "../carts/cart.model.js";
-import { OrderModel, type DeliveryAddress, type Order } from "../orders/order.model.js";
+import { OrderModel } from "../orders/order.model.js";
 import { restoreStockForItems } from "../orders/order-stock.js";
 import { presentOrders } from "../orders/order.mapper.js";
 import type { PublicOrder } from "../orders/order.presenter.js";
@@ -11,18 +11,8 @@ import { UserModel } from "../users/user.model.js";
 import type { Payment, PaymentStatus } from "./payment.model.js";
 import { PaymentModel } from "./payment.model.js";
 import { toPublicPayment, type PublicPayment } from "./payment.presenter.js";
-import type { SslCommerzGateway } from "./sslcommerz.gateway.js";
 import type { StripeGateway, StripeWebhookEvent } from "./stripe.gateway.js";
 import { recordTransaction } from "./transaction.helper.js";
-
-export type PaymentCallbackOutcome = "success" | "fail" | "cancel";
-
-export interface PaymentCallbackInput {
-  paymentNumber: string;
-  outcome: PaymentCallbackOutcome;
-  valId?: string | null;
-  gateway: SslCommerzGateway;
-}
 
 export interface PaymentCallbackResult {
   paymentNumber: string;
@@ -31,62 +21,6 @@ export interface PaymentCallbackResult {
 
 const PAYMENT_FAILED_REASON = "Payment failed or was declined.";
 const PAYMENT_CANCELLED_REASON = "Payment was cancelled by the customer.";
-
-export function parseGatewayAmountToPoisha(value: string | number | null): number | null {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value < 0) return null;
-    const poisha = Math.round(value * 100);
-    return Number.isSafeInteger(poisha) ? poisha : null;
-  }
-
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
-
-  const [wholePart, fractionPart = ""] = trimmed.split(".");
-  const whole = Number(wholePart);
-  const fraction = Number((fractionPart + "00").slice(0, 2));
-  if (!Number.isSafeInteger(whole) || !Number.isSafeInteger(fraction)) return null;
-
-  const poisha = whole * 100 + fraction;
-  return Number.isSafeInteger(poisha) ? poisha : null;
-}
-
-/** Calls the gateway init endpoint with our server callback URLs. */
-export async function initPaymentGateway(
-  payment: Pick<Payment, "paymentNumber" | "amount" | "checkoutGroup">,
-  orders: Pick<Order, "deliveryAddress">[],
-  user: { name: string; email: string },
-  gateway: SslCommerzGateway,
-): Promise<string> {
-  const address: DeliveryAddress | undefined = orders[0]?.deliveryAddress;
-  if (!address) {
-    throw new AppError(409, "ORDER_NOT_AVAILABLE", "The order for this payment is no longer available.");
-  }
-
-  const apiBase = env.API_PUBLIC_URL.replace(/\/+$/, "");
-  const callbackBase = `${apiBase}/api/payments/sslcommerz/redirect`;
-  const encodedPayment = encodeURIComponent(payment.paymentNumber);
-
-  const result = await gateway.init({
-    paymentNumber: payment.paymentNumber,
-    amount: payment.amount,
-    customer: {
-      name: address.name || user.name,
-      email: user.email,
-      phone: address.phone,
-      address: address.address,
-      city: address.city ?? null,
-    },
-    productName: `NityoBazar order ${payment.paymentNumber}`,
-    successUrl: `${callbackBase}/success?payment=${encodedPayment}`,
-    failUrl: `${callbackBase}/fail?payment=${encodedPayment}`,
-    cancelUrl: `${callbackBase}/cancel?payment=${encodedPayment}`,
-    ipnUrl: `${apiBase}/api/payments/sslcommerz/ipn`,
-  });
-
-  return result.redirectUrl;
-}
 
 export async function initStripePaymentGateway(
   payment: Pick<Payment, "paymentNumber" | "amount" | "checkoutSessionId">,
@@ -282,87 +216,6 @@ async function markPaymentFailedOrCancelled(
   }
 }
 
-/**
- * Processes a gateway callback (IPN or browser redirect). Success callbacks
- * are only trusted after server-side validation and strict amount/currency/
- * transaction checks. Failed/cancelled callbacks cancel orders and restore
- * stock exactly once; duplicate callbacks are no-ops.
- */
-export async function processPaymentCallback(
-  input: PaymentCallbackInput,
-): Promise<PaymentCallbackResult> {
-  const payment = await PaymentModel.findOne({ paymentNumber: input.paymentNumber }).lean();
-  if (!payment) {
-    throw new AppError(404, "PAYMENT_NOT_FOUND", "Payment not found.");
-  }
-  if (payment.method !== "sslcommerz") {
-    throw new AppError(400, "INVALID_PAYMENT_CALLBACK", "This payment does not use an online gateway.");
-  }
-
-  if (input.outcome === "fail" || input.outcome === "cancel") {
-    const status = await markPaymentFailedOrCancelled(payment, input.outcome);
-    return { paymentNumber: payment.paymentNumber, status };
-  }
-
-  // Already settled payments are idempotent no-ops.
-  if (payment.status !== "pending") {
-    return { paymentNumber: payment.paymentNumber, status: payment.status };
-  }
-
-  if (!input.gateway.configured) {
-    throw new AppError(
-      503,
-      "PAYMENT_NOT_CONFIGURED",
-      "Online payments are not configured on this server.",
-    );
-  }
-
-  const valId = input.valId?.trim();
-  if (!valId) {
-    throw new AppError(400, "INVALID_PAYMENT_CALLBACK", "Payment validation data is missing.");
-  }
-
-  let validation;
-  try {
-    validation = await input.gateway.validate({ valId });
-  } catch (error) {
-    if (error instanceof AppError) throw error;
-    throw new AppError(
-      502,
-      "PAYMENT_VALIDATION_FAILED",
-      "We could not verify this payment with the gateway.",
-    );
-  }
-
-  const status = validation.status.trim().toUpperCase();
-  const amountPoisha = parseGatewayAmountToPoisha(validation.amount);
-  const currency = validation.currency?.trim().toUpperCase() ?? "";
-  const tranId = validation.tranId?.trim() ?? "";
-
-  if (
-    (status !== "VALID" && status !== "VALIDATED") ||
-    tranId !== payment.paymentNumber ||
-    amountPoisha === null ||
-    amountPoisha !== payment.amount ||
-    currency !== "BDT"
-  ) {
-    throw new AppError(
-      400,
-      "PAYMENT_VALIDATION_MISMATCH",
-      "The payment details could not be verified.",
-    );
-  }
-
-  const finalStatus = await markPaymentPaid(payment, {
-    status,
-    providerRef: validation.bankTranId ?? null,
-    validationId: validation.valId ?? valId,
-    raw: validation.raw,
-  });
-
-  return { paymentNumber: payment.paymentNumber, status: finalStatus };
-}
-
 export async function processStripeWebhookEvent(
   event: StripeWebhookEvent,
 ): Promise<PaymentCallbackResult | null> {
@@ -423,22 +276,19 @@ export async function processStripeWebhookEvent(
 export async function retryPendingPayment(
   userId: string,
   paymentNumber: string,
-  sslCommerzGateway: SslCommerzGateway,
   stripeGateway: StripeGateway,
 ): Promise<{ payment: PublicPayment; paymentUrl: string }> {
   const payment = await PaymentModel.findOne({ paymentNumber, customer: userId }).lean();
   if (!payment) {
     throw new AppError(404, "PAYMENT_NOT_FOUND", "Payment not found.");
   }
-  if (payment.method !== "sslcommerz" && payment.method !== "stripe") {
+  if (payment.method !== "stripe") {
     throw new AppError(409, "PAYMENT_NOT_RETRYABLE", "Only online payments can be retried.");
   }
   if (payment.status !== "pending") {
     throw new AppError(409, "PAYMENT_NOT_RETRYABLE", "This payment is no longer pending.");
   }
-  const gatewayConfigured =
-    payment.method === "sslcommerz" ? sslCommerzGateway.configured : stripeGateway.configured;
-  if (!gatewayConfigured) {
+  if (!stripeGateway.configured) {
     throw new AppError(
       503,
       "PAYMENT_NOT_CONFIGURED",
@@ -446,26 +296,22 @@ export async function retryPendingPayment(
     );
   }
 
-  const [orders, user] = await Promise.all([
+  const [orderCount, user] = await Promise.all([
     OrderModel.find({ checkoutGroup: payment.checkoutGroup, customer: userId })
-      .sort({ createdAt: 1 })
-      .lean(),
+      .countDocuments(),
     UserModel.findById(userId).lean(),
   ]);
 
   if (!user) {
     throw new AppError(404, "PROFILE_NOT_FOUND", "Your profile could not be found.");
   }
-  if (orders.length === 0) {
+  if (orderCount === 0) {
     throw new AppError(409, "PAYMENT_NOT_RETRYABLE", "The order for this payment is no longer available.");
   }
 
   let paymentUrl: string;
   try {
-    paymentUrl =
-      payment.method === "sslcommerz"
-        ? await initPaymentGateway(payment, orders, user, sslCommerzGateway)
-        : await initStripePaymentGateway(payment, user, stripeGateway);
+    paymentUrl = await initStripePaymentGateway(payment, user, stripeGateway);
   } catch (error) {
     if (error instanceof AppError && error.code === "ORDER_NOT_AVAILABLE") throw error;
     if (error instanceof AppError && error.code === "PAYMENT_NOT_RETRYABLE") throw error;

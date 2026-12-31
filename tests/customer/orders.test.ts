@@ -13,7 +13,7 @@ import { ProductModel } from "../../src/modules/products/product.model.js";
 import { createUserWithSession, type CookieJar } from "../helpers/auth.js";
 import { createCategory, createProduct, createStore } from "../helpers/catalogue.js";
 import {
-  FakeSslCommerzGateway,
+  FakeStripeGateway,
   addToCart,
   authGet,
   authPost,
@@ -22,8 +22,8 @@ import {
 import { clearTestDatabase, connectTestDatabase, disconnectTestDatabase } from "../helpers/database.js";
 
 const app = createApp();
-const gateway = new FakeSslCommerzGateway(true);
-const gatewayApp = createApp({ sslCommerzGateway: gateway });
+const stripeGateway = new FakeStripeGateway(true);
+const gatewayApp = createApp({ stripeGateway });
 
 interface SeededOrders {
   category: Awaited<ReturnType<typeof createCategory>>;
@@ -67,7 +67,7 @@ async function placeOrder(
   activeApp: Express,
   jar: CookieJar,
   items: Array<{ productId: string; quantity: number }>,
-  paymentMethod: "cod" | "sslcommerz" = "cod",
+  paymentMethod: "cod" | "stripe" = "cod",
 ): Promise<{
   orders: Array<Record<string, unknown>>;
   payment: { paymentNumber: string; checkoutGroup: string; [key: string]: unknown };
@@ -139,7 +139,6 @@ describe("customer orders", () => {
 
   beforeEach(async () => {
     await clearTestDatabase();
-    gateway.initCalls.length = 0;
   });
 
   afterAll(async () => {
@@ -542,7 +541,7 @@ describe("customer orders", () => {
         gatewayApp,
         fixtures.jar,
         [{ productId: fixtures.productA._id.toString(), quantity: 2 }],
-        "sslcommerz",
+        "stripe",
       );
       expect((await ProductModel.findById(fixtures.productA._id))?.stock).toBe(18);
 
@@ -560,7 +559,7 @@ describe("customer orders", () => {
         cancelReason: "Payment taking too long",
       });
       expect(response.body.data.payment).toMatchObject({
-        method: "sslcommerz",
+        method: "stripe",
         status: "cancelled",
         failureReason: "Payment taking too long",
       });
@@ -574,7 +573,7 @@ describe("customer orders", () => {
         gatewayApp,
         fixtures.jar,
         [{ productId: fixtures.productA._id.toString(), quantity: 2 }],
-        "sslcommerz",
+        "stripe",
       );
       const orderId = placed.orders[0]?.id as string;
 

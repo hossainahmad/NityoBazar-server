@@ -56,8 +56,8 @@ ensure("JWT_REFRESH_SECRET", "e2e-only-refresh-secret-9876543210-zyxwvutsrqponml
 process.env.PORT = String(port);
 process.env.API_PUBLIC_URL = `http://localhost:${port}`;
 // External integrations are intentionally not configured for E2E runs:
-// Google sign-in -> 503, uploads -> 503, SSLCommerz -> 503 and password-reset
-// email delivery is logged (production-like server still has no live secrets).
+// Google sign-in, Stripe Checkout and uploads -> 503; password-reset email is
+// logged (production-like server still has no live secrets).
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.GOOGLE_CLIENT_SECRET = "";
 process.env.CLOUDINARY_CLOUD_NAME = "";
@@ -66,8 +66,8 @@ process.env.CLOUDINARY_API_SECRET = "";
 process.env.SMTP_HOST = "";
 process.env.SMTP_USER = "";
 process.env.SMTP_PASS = "";
-process.env.SSLCOMMERZ_STORE_ID = "";
-process.env.SSLCOMMERZ_STORE_PASSWORD = "";
+process.env.STRIPE_SECRET_KEY = "";
+process.env.STRIPE_WEBHOOK_SECRET = "";
 // Shopping assistant stays explicitly unconfigured for E2E (503 AI_NOT_CONFIGURED).
 process.env.GEMINI_API_KEY = "";
 
