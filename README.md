@@ -89,11 +89,11 @@ NityoBazar connects neighbourhood grocery stores with customers in one marketpla
 
 ```bash
 npm install
-cp .env.example .env   # then fill in the required values
+cp .env.example .env.local   # or .env; then fill in the required values
 npm run dev
 ```
 
-The API listens on `http://localhost:4000` by default. Environment variables are validated at boot and the process exits fast with a clear message when required values are missing or malformed.
+The API listens on `http://localhost:4000` by default. It loads `.env.local` first and falls back to `.env`; variables already provided by the shell or deployment environment take precedence. Environment variables are validated at boot and the process exits fast with a clear message when required values are missing or malformed.
 
 ### Required environment values
 

@@ -1,5 +1,7 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+
+loadDotenv({ path: [".env.local", ".env"], quiet: true });
 
 /**
  * Environment schema — Phase 3 backend foundation.
